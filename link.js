@@ -43,6 +43,40 @@ function broker() {
 const NOTE = 'n', SDP = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n', PICE = 7000;
 const note = (p, to, d) => { try { if (p.open) p.socket.send({ type: 'OFFER', dst: to, payload: { sdp: { type: 'offer', sdp: SDP }, type: 'data', connectionId: 'dc_' + Math.random().toString(36).slice(2, 12), label: NOTE, metadata: d, serialization: 'raw', reliable: true } }); } catch { /* the service hung up: keep() calls it again */ } };
 const notes = (p, hear, gone) => { const was = p._handleMessage; p._handleMessage = function (m) { const q = m && m.payload; if (m && m.type === 'OFFER' && q && q.label === NOTE) { if (typeof m.src === 'string' && q.metadata && typeof q.metadata === 'object') hear(m.src, q.metadata); return; } if (m && m.type === 'EXPIRE' && gone && typeof m.src === 'string') gone(m.src); was.call(this, m); }; };
+/** The relay of this game (the folder relay/ of the repository), for players whose networks let nothing direct through. Empty: there is none. */
+const RELAY = '';
+/** ?relay=localhost:port tries one on this computer. */
+const relay = () => { const q = new URLSearchParams(location.search).get('relay'); return q && /^localhost:\d+$/.test(q) ? 'ws://' + q : RELAY; };
+/** One player at the other end of the relay, with the same face as a connection of PeerJS. */
+class Far {
+  constructor(line, n) { this.line = line; this.n = n; this.label = 'e'; this.open = false; this.shut = false; this.h = {}; const c = this; this.fast = { onmessage: null, get readyState() { return c.open ? 'open' : 'closed'; }, get bufferedAmount() { return line.ws.bufferedAmount; }, send: (s) => line.put(n, 's', s) }; }
+  on(t, f) { (this.h[t] ||= []).push(f); }
+  fire(t, v) { for (const f of this.h[t] || []) f(v); }
+  up() { if (this.open || this.shut) return; this.open = true; this.fire('open'); }
+  send(s) { this.line.put(this.n, 'e', s); }
+  hear(s) { let i = 0; while (i < s.length && !this.shut) { const b = s.indexOf(':', i), len = +s.slice(i + 1, b); if (b < 0 || !(len >= 0)) return; const m = s.slice(b + 1, b + 1 + len); if (s[i] === 'e') this.fire('data', m); else if (s[i] === 's' && this.fast.onmessage) this.fast.onmessage({ data: m }); i = b + 1 + len; } }
+  over() { if (this.shut) return; this.shut = true; this.open = false; this.fire('close'); }
+  close() { if (this.shut) return; this.line.flush(); this.over(); this.line.drop(this.n); }
+}
+/** The wire to the relay. The host has all its far players on one, everybody else only the host (number 0). What is said within some hundredths of a second goes together. */
+class Line {
+  constructor(room, host) {
+    this.host = host; this.room = room; this.far = new Map(); this.out = new Map(); this.t = 0; this.onGuest = () => {}; const w = this.ws = new WebSocket(`${relay()}/r/${room}?as=${host ? 'host' : 'guest'}`); if (!host) this.one = this.add(0);
+    this.ready = new Promise((ok) => { const late = setTimeout(() => { ok(false); this.end(); }, 9000); w.onopen = () => { clearTimeout(late); ok(true); if (this.one) this.one.up(); }; w.onclose = w.onerror = () => { clearTimeout(late); ok(false); this.end(); }; }); w.onmessage = (e) => { if (typeof e.data === 'string') this.hear(e.data); };
+  }
+  add(n) { const c = new Far(this, n); this.far.set(n, c); return c; }
+  hear(s) {
+    if (!this.host) { if (s === '!') this.end(); else this.one.hear(s); return; } if (s[0] === '+') { const c = this.add(+s.slice(1)); this.onGuest(c); c.up(); return; } if (s[0] === '-') { const c = this.far.get(+s.slice(1)); if (c) { this.far.delete(c.n); c.over(); } return; }
+    const i = s.indexOf(','), c = this.far.get(+s.slice(0, i)); if (c) c.hear(s.slice(i + 1));
+  }
+  put(n, lane, s) { if (this.done) return; const was = this.out.get(n) || ''; this.out.set(n, `${was}${lane}${s.length}:${s}`); if (was.length + s.length > 60000) this.flush(); else this.t ||= setTimeout(() => this.flush(), 45); }
+  flush() {
+    clearTimeout(this.t); this.t = 0; if (this.ws.readyState !== 1 || !this.out.size) return; const go = (s) => { try { this.ws.send(s); } catch { /* it is closing */ } }; if (!this.host) { go(this.out.get(0)); this.out.clear(); return; }
+    let a = ''; for (const [n, s] of this.out) { if (a.length + s.length > 200000 && a) { go(a); a = ''; } a += `${n},${s.length};${s}`; } this.out.clear(); if (a) go(a);
+  }
+  drop(n) { this.far.delete(n); this.out.delete(n); if (!this.host) this.end(); else if (this.ws.readyState === 1) try { this.ws.send('x' + n); } catch { /* it is closing */ } }
+  end() { if (this.done) return; this.flush(); this.done = true; clearTimeout(this.t); for (const c of [...this.far.values()]) c.over(); this.far.clear(); try { this.ws.close(1000); } catch { /* already closed */ } }
+}
 const WHY = { 'browser-incompatible': 'This browser cannot connect to other players', network: 'The connection service cannot be reached', 'server-error': 'The connection service cannot be reached', 'socket-error': 'The connection service cannot be reached', 'socket-closed': 'The connection service cannot be reached', 'peer-unavailable': 'No server with that code is open', 'ssl-unavailable': 'The connection service cannot be reached', webrtc: 'Your network and the one of the host let no direct connection through. Switch one of you between Wi-Fi and mobile data, then try again' };
 const PART = 11000, LATE = 'The connection to the server was lost';
 
@@ -68,7 +102,7 @@ class Pipe {
  * whoever opens the server list asks all of those names who is there.
  */
 export class PeerLink extends Link {
-  static kind = 'peer'; static busy = new Set();
+  static kind = 'peer'; static busy = new Set(); /** The direct way did not work from here: do not wait long for it again. */ static hard = false;
   /** Can this page reach the outside at all? The Claude viewer blocks it, an ordinary website does not. */
   static async available() { return !(window.claude && window.claude.use) && typeof RTCPeerConnection === 'function'; }
   async start() {
@@ -89,9 +123,11 @@ export class PeerLink extends Link {
   async move() { if (this.moving || this.done) return; this.moving = true; (this.old ||= []).push(this.peer); PeerLink.busy.add(this.code); let r = 'network'; for (let i = 0; i < 40 && !this.done && typeof r === 'string'; i++) { if (i) await new Promise((k) => setTimeout(k, 4000)); r = await this.claim(); } this.moving = false; if (typeof r === 'string') return; if (this.done) r.p.destroy(); else this.take(r); }
   /** Somebody looks at the server list: tell them what is on here, and show them the picture if they do not have it yet. */
   asked(from, d) {
-    if (this.done) return; if (d.q === 'me') { if (from === this.peer.id) this.echo = now(); return; } if (d.q !== 'who') return; const t = now(); if (!(t - this.qt < 1)) { this.qt = t; this.qn = 0; } if (++this.qn > 40) return;
+    if (this.done) return; if (d.q === 'me') { if (from === this.peer.id) this.echo = now(); return; } if (d.q !== 'who' && d.q !== 'relay') return; const t = now(); if (!(t - this.qt < 1)) { this.qt = t; this.qn = 0; } if (++this.qn > 40) return; if (d.q === 'relay') { this.meet().then((id) => { if (!this.done) note(this.peer, from, { q: 'room', id }); }); return; }
     const k = this.card ? this.card() : {}; if (this.pic) k.pid = this.pid ||= tiny(this.pic); note(this.peer, from, { q: 'card', k }); if (this.pic && d.have !== k.pid) for (let i = 0, n = Math.ceil(this.pic.length / PICE); i < n; i++) note(this.peer, from, { q: 'pic', pid: k.pid, i, n, s: this.pic.slice(i * PICE, (i + 1) * PICE) });
   }
+  /** Somebody cannot reach this host directly: open a room at the relay, once, and tell them its name. */
+  async meet() { if (!relay()) return null; if (!this.wire || this.wire.done) { const id = [...crypto.getRandomValues(new Uint8Array(20))].map((v) => v.toString(16).padStart(2, '0')).join(''), L = this.wire = new Line(id, true); L.onGuest = (c) => this.guest(c); } const L = this.wire; return (await L.ready) ? L.room : null; }
   /**
    * Stay known to the introduction service. Phones cut the line without a word when the player looks at another app, so
    * the host now and then writes to itself: when that does not come back, it hangs up and calls again.
@@ -101,19 +137,28 @@ export class PeerLink extends Link {
     let late = 0; const ask = (ms) => { if (!mine()) return; if (p.disconnected) { up(); return; } const t = now(); note(p, p.id, { q: 'me' }); clearTimeout(late); late = setTimeout(() => { if (mine() && !p.disconnected && !(this.echo >= t)) p.disconnect(); }, ms); }, look = () => { if (!document.hidden) ask(4000); }, sure = setInterval(() => ask(8000), 20000);
     document.addEventListener('visibilitychange', look); addEventListener('online', look); (this.undo ||= []).push(() => { clearInterval(sure); clearTimeout(late); document.removeEventListener('visibilitychange', look); removeEventListener('online', look); });
   }
+  /** Join: the direct way first, and when that is not there after some seconds, through the relay. */
   come() {
     return new Promise((ok, no) => {
-      let up = false; const ways = new Set(), none = () => `${WHY.webrtc} (own address: ${ways.has('srflx') ? 'yes' : 'no'}, relay: ${ways.has('relay') ? 'yes' : 'no'})`, p = this.peer = new this.Peer(broker()), fail = (m, t) => { if (up) return; clearTimeout(late); this.close(); no(Object.assign(new Error(m), { type: t })); }, late = setTimeout(() => fail(none()), 30000); this.keep(p); p.on('error', (e) => fail(e && e.type !== 'webrtc' && WHY[e.type] || none(), e && e.type));
-      p.on('open', () => {
-        const c = p.connect(PRE + this.code, { label: 'e', reliable: true, serialization: 'raw' }); this.p = new Pipe(c, ([t, d, f]) => {
-          this.heard = now(); if (t === '!you' && !up) { up = true; clearTimeout(late); this.id = String(d); this.hostId = 'p1'; this.quick(c); ok(); return; }
+      let up = false, out = null, far = false, dead = !relay(), soon = 0, told = null; const ways = new Set(), host = PRE + this.code, none = () => `${WHY.webrtc} (own address: ${ways.has('srflx') ? 'yes' : 'no'}, relay: ${ways.has('relay') ? 'yes' : 'no'}${relay() ? `, own relay: ${dead ? 'no' : 'yes'}` : ''})`, p = this.peer = new this.Peer(broker());
+      const fail = (m, t) => { if (up) return; clearTimeout(late); clearTimeout(soon); this.close(); no(Object.assign(new Error(m), { type: t })); }, late = setTimeout(() => fail(none()), relay() ? 30000 : 16000); this.keep(p); p.on('error', (e) => { if (out || far) return; fail(e && e.type !== 'webrtc' && WHY[e.type] || none(), e && e.type); }); notes(p, (from, d) => { if (from === host && d.q === 'room' && told) told(typeof d.id === 'string' && /^[a-z0-9]{20,40}$/.test(d.id) ? d.id : null); }, (id) => { if (id === host && !up) fail(WHY['peer-unavailable'], 'peer-unavailable'); });
+      const take = (c) => {
+        out = c; const P = this.p = new Pipe(c, ([t, d, f]) => {
+          if (out !== c) return; this.heard = now(); if (t === '!you' && !up) { up = true; clearTimeout(late); clearTimeout(soon); this.id = String(d); this.hostId = 'p1'; this.quick(c); if (!c.line) PeerLink.hard = false; ok(); return; }
           if (t === '!full') { fail('That server is full'); return; } if (!up || t === '!ping') return; if (t === '!in') this.onJoin(String(d)); else if (t === '!out') { this.last.delete(String(d)); this.onLeave(String(d)); } else if (t[0] !== '!') this.onMsg(String(f || 'p1'), t, d);
-        }); const lost = () => { if (up) this.end(LATE); else fail(none()); }; try { c.peerConnection.addEventListener('icecandidate', (e) => { if (e.candidate && e.candidate.type) ways.add(e.candidate.type); }); } catch { /* only for the message */ } c.on('close', lost); c.on('error', lost);
-      });
+        }), lost = () => { if (out !== c || this.done) return; if (up) { this.end(LATE); return; } if (dead) { fail(none()); return; } out = null; if (!far) round(); else if (c.line) fail(none()); }; c.on('close', lost); c.on('error', lost); return P;
+      };
+      const round = async () => {
+        if (far || up || this.done) return; if (out && out.open && !this.slow) { this.slow = true; soon = setTimeout(round, 4000); return; } far = true;
+        const id = await new Promise((k) => { told = k; const ask = () => { if (!up && !this.done) note(p, host, { q: 'relay' }); }; ask(); setTimeout(ask, 3000); setTimeout(() => k(null), 11000); }), L = id && !up && !this.done ? this.wire = new Line(id, false) : null, there = L && await L.ready;
+        if (up || this.done || !there) { if (L) { this.wire = null; L.end(); } if (!up && !this.done) { dead = true; if (!out) fail(none()); } return; } // the direct way may still work out
+        const was = out; out = null; PeerLink.hard = true; if (was) try { was.close(); } catch { /* it never opened */ } take(L.one);
+      };
+      p.on('open', () => { if (out || far) return; const c = p.connect(host, { label: 'e', reliable: true, serialization: 'raw' }); take(c); try { c.peerConnection.addEventListener('icecandidate', (e) => { if (e.candidate && e.candidate.type) ways.add(e.candidate.type); }); } catch { /* only for the message */ } if (relay()) soon = setTimeout(round, PeerLink.hard ? 900 : 3500); });
     });
   }
   /** A second, faster lane beside the first: what gets lost there is not repeated, because something newer is on its way. */
-  quick(c) { try { const s = this.s = c.peerConnection.createDataChannel('s', { ordered: false, maxRetransmits: 0 }); s.onmessage = (e) => { this.heard = now(); if (typeof e.data === 'string') for (const l of e.data.split('\n')) this.line(l); }; } catch { this.s = null; } }
+  quick(c) { try { const s = this.s = c.fast || c.peerConnection.createDataChannel('s', { ordered: false, maxRetransmits: 0 }); s.onmessage = (e) => { this.heard = now(); if (typeof e.data === 'string') for (const l of e.data.split('\n')) this.line(l); }; } catch { this.s = null; } }
   /** One player as they are right now: who, which count, what. */
   line(l) { const a = l.indexOf('|'), b = l.indexOf('|', a + 1); if (a < 1 || b < 0) return; const id = l.slice(0, a), n = +l.slice(a + 1, b), was = this.last.get(id); if (!(n >= 0) || (was !== undefined && n <= was && was - n < 400)) return; this.last.set(id, n); let o = null; try { o = JSON.parse(l.slice(b + 1)); } catch { return; } if (o && typeof o === 'object') this.onState(id, o); }
   guest(c) {
@@ -121,7 +166,7 @@ export class PeerLink extends Link {
     let q = null; const p = new Pipe(c, ([t, d, f, to]) => { if (!q) return; q.heard = now(); if (t[0] === '!') return; if (!to || to === 'p1') this.onMsg(q.id, t, d); if (to !== 'p1') { let s = null; for (const o of this.conns.values()) if (o !== q && (!to || to === o.id) && !this.skip(t, q.id, o.id)) o.p.put(s ||= JSON.stringify([t, d, q.id])); } });
     c.on('open', () => {
       if (this.conns.size + 1 >= this.max) { p.now('!full', 1); setTimeout(() => c.close(), 800); return; } q = { id: 'p' + this.next++, e: c, p, s: null, heard: now(), sn: -1, raw: null, got: new Map(), k: this.next };
-      c.peerConnection.ondatachannel = (e) => { const s = e.channel; if (s.label !== 's') return; q.s = s; s.onmessage = (m) => { q.heard = now(); const t = m.data; if (typeof t !== 'string' || t.length > 24000) return; const i = t.indexOf('|'), n = +t.slice(0, i); if (!(n >= 0) || (n <= q.sn && q.sn - n < 400)) return; q.sn = n; q.raw = t.slice(i + 1); let o = null; try { o = JSON.parse(q.raw); } catch { q.raw = null; return; } if (o && typeof o === 'object') this.onState(q.id, o); }; };
+      const lane = (s) => { q.s = s; s.onmessage = (m) => { q.heard = now(); const t = m.data; if (typeof t !== 'string' || t.length > 24000) return; const i = t.indexOf('|'), n = +t.slice(0, i); if (!(n >= 0) || (n <= q.sn && q.sn - n < 400)) return; q.sn = n; q.raw = t.slice(i + 1); let o = null; try { o = JSON.parse(q.raw); } catch { q.raw = null; return; } if (o && typeof o === 'object') this.onState(q.id, o); }; }; if (c.fast) lane(c.fast); else c.peerConnection.ondatachannel = (e) => { if (e.channel.label === 's') lane(e.channel); };
       this.conns.set(q.id, q); p.now('!you', q.id); for (const o of this.conns.values()) if (o !== q) { o.p.say('!in', q.id); p.say('!in', o.id); } const gone = () => this.drop(q); c.on('close', gone); c.on('error', gone); this.onJoin(q.id);
     });
   }
@@ -136,7 +181,7 @@ export class PeerLink extends Link {
     this.k++; for (const q of this.conns.values()) { if (!free(q.s)) continue; let L = `p1|${n}|${me}`; for (const a of this.conns.values()) { if (a === q || !a.raw || q.got.get(a.id) === a.sn) continue; const e = this.every(a.id, q.id); if (e > 1 && (this.k + a.k) % e) continue; q.got.set(a.id, a.sn); const s = `${a.id}|${a.sn}|${a.raw}`; if (L.length + s.length > 14000) { go(q.s, L); L = s; } else L += '\n' + s; } go(q.s, L); }
   }
   pulse() { const t = now(); if (this.host) { for (const q of [...this.conns.values()]) if (t - q.heard > 15) this.drop(q); else q.p.say('!ping'); return; } this.p.say('!ping'); if (t - this.heard > 15) this.end('The server stopped answering'); }
-  close() { if (this.done) return; this.done = true; this.open = false; clearInterval(this.beat); clearInterval(this.pump); if (this.host && this.conns) for (const q of this.conns.values()) q.p.flush(); for (const u of this.undo || []) u(); for (const p of [this.peer, ...(this.old || [])]) if (p) try { p.destroy(); } catch { /* already gone */ } if (this.conns) this.conns.clear(); }
+  close() { if (this.done) return; this.done = true; this.open = false; clearInterval(this.beat); clearInterval(this.pump); if (this.host && this.conns) for (const q of this.conns.values()) q.p.flush(); for (const u of this.undo || []) u(); if (this.wire) this.wire.end(); for (const p of [this.peer, ...(this.old || [])]) if (p) try { p.destroy(); } catch { /* already gone */ } if (this.conns) this.conns.clear(); }
   /** Keep asking every well-known name who is there. tell(list, note, looking) is called whenever something changed. */
   static watch(tell) {
     const W = { list: new Map(), at: new Map(), half: new Map(), off: false, on: false, timer: 0, peer: null, word: 0, sent: 0 }, name = (id) => { const c = id.startsWith(PRE) ? id.slice(PRE.length) : ''; return /^S\d\d$/.test(c) ? c : null; }, rest = (ms) => new Promise((k) => setTimeout(k, ms)), drop = (c) => { W.list.delete(c); W.at.delete(c); W.half.delete(c); };

@@ -14,7 +14,7 @@ and open http://localhost:8000. Opening index.html as a file does not work, beca
 
 ## Playing together
 
-Choose Multiplayer, then Create a server. Open servers show up in everybody's list. Players connect directly to each other (WebRTC, found through the public PeerJS service), so some strict school or company networks block it.
+Choose Multiplayer, then Create a server. Open servers show up in everybody's list. Players connect directly to each other (WebRTC, found through the public PeerJS service). Where a network does not allow that, the game goes through the relay in the folder `relay`, once its address is set.
 
 ## Made with
 

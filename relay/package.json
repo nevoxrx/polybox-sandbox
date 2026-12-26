@@ -1,0 +1,9 @@
+{
+  "name": "polybox-relay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Passes messages on between the players of PolyBox Sandbox when their networks let no direct connection through",
+  "scripts": { "deploy": "wrangler deploy", "dev": "wrangler dev" },
+  "devDependencies": { "wrangler": "^4.177.0" }
+}
