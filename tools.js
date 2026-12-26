@@ -1240,7 +1240,7 @@ export class ToolSystem {
   /** Hard knocks set off explosives (called from the contact-force events). */
   onImpact(prop, force) {
     // ignore the settling knocks right after a spawn; a real slam (thrown, dropped from height) counts
-    if (!prop.meta || !prop.meta.explosive || this.game.simTime - (prop.born || 0) < 0.8) return;
+    if (!prop.meta || !prop.meta.explosive || this.game.simTime - (prop.born || 0) < 0.8 || (this.game.net && this.game.net.others(prop))) return; // on a server the one who has it decides
     if (force > prop.body.mass() * 900) this.damageProp(prop, 45, null);
   }
 
