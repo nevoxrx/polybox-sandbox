@@ -125,7 +125,7 @@ export class Net {
   said(text) { if (this.on) this.send('say', { s: text }); }
   /** What this player says on the radio. */
   aired(text) { if (this.on) this.send('say', { s: text, a: 1 }); }
-  talk(P, s, air) { if (!s) return; const g = this.g, n = P.npc, near = n && n.alive && g.friends.dist(n) < 22; if (air) { g.friends.print(`${P.name} (radio)`, s, '#ffe08a'); const c = g.atc.craft(); if (c) g.voices && g.voices.say(s, n ? g.voices.of(n) : g.voices.me(), { radio: true, tag: 'net' + P.id }); return; } if (n && n.alive) g.friends.say(n, s, { loud: s === s.toUpperCase() && /[A-Z]{4}/.test(s) }); if (!near) g.friends.print(P.name, s, '#ffd9a0'); if (this.host && this.g.friends.hearFrom) this.g.friends.hearFrom(P, s); }
+  talk(P, s, air) { if (!s) return; const g = this.g, n = P.npc, again = P.word === s && real() - P.wordT < 1; P.word = s; P.wordT = real(); if (air) { if (!again) g.friends.print(`${P.name} (radio)`, s, '#ffe08a', true); const c = g.atc.craft(); if (c) g.voices && g.voices.say(s, n ? g.voices.of(n) : g.voices.me(), { radio: true, tag: 'net' + P.id }); return; } g.friends.other(P, s); if (this.host) g.friends.hearFrom(P, s); }
 
   /* ------------------------------------------------ everything has a name both sides know ------------------------------------------------ */
   /** Names for what the map itself put there. Called whenever a map has been built. */

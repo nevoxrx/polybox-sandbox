@@ -70,13 +70,19 @@ export class Friends {
   /** Somebody who does not take part in small talk still has something to say. */
   voice(n, text, o = {}) { this.say(n, text, { ...o, force: true }); }
   /** The player says something out loud. In an aircraft the cockpit recorder hears it as well. */
-  speak(text) { const g = this.g, V = g.voices; if (!V) return; const mood = moodOf(text), me = V.me(); V.say(text, me, { mood, tag: 'me', vol: 0.9 }); const c = g.atc.craft(); if (c && c.log) c.log('say', text, { who: 'CREW', voice: me, mood }); if (g.net) g.net.said(text); }
+  speak(text) { const g = this.g, V = g.voices; if (g.net) g.net.said(text); if (!V) return; const mood = moodOf(text), me = V.me(); V.say(text, me, { mood, tag: 'me', vol: 0.9 }); const c = g.atc.craft(); if (c && c.log) c.log('say', text, { who: 'CREW', voice: me, mood }); }
+  /** What another player says: always in the chat, over the head when that player is on this map, and out loud when near. */
+  other(P, text) {
+    this.print(P.name, text, '#ff9ecb', true); const g = this.g, n = P.npc, V = g.voices, here = () => n.living && g.characters.npcs.includes(n); if (!n || !here()) return; const m = this.mind(n), loud = text === text.toUpperCase() && /[A-Z]{4}/.test(text), d = this.dist(n); m.name = P.name; m.line = { text, t0: performance.now(), dur: (2.6 + text.length * 0.06) * 1000, loud };
+    if (V && V.ok && n.alive && d < (loud ? 34 : 20) && !/^\W*$/.test(text)) { const mood = moodOf(text), at = new THREE.Vector3(); n.parts.head.getWorldPosition(at); if (loud) mood.shout = Math.max(mood.shout, 0.55); V.say(text, V.of(n), { pos: at, mood, tag: n, still: () => here() && n.alive, vol: 1.25 }); }
+  }
   later(dt, f) { const by = this.by; this.queue.push([this.g.simTime + dt, by ? () => this.as(by, f) : f]); }
   /** Do something the way another player would have done it here. */
   as(P, f) { const g = this.g, me = g.player, was = this.by; if (!P.npc) return; g.player = P.stand; this.by = P; try { f(); } finally { g.player = me; this.by = was; } }
   /** Another player said something: the people around them listen. */
   hearFrom(P, text) { this.as(P, () => { const near = this.all(40), names = near.map((n) => [this.mind(n).name, n]); if (near.length) this.address(text, near, names); }); }
-  print(who, text, col) { const p = document.createElement('p'), b = document.createElement('b'); b.style.color = col; b.textContent = who + ': '; p.append(b, text); this.logEl.append(p); while (this.logEl.childElementCount > 9) this.logEl.firstChild.remove(); setTimeout(() => p.classList.add('old'), 9000); }
+  /** Many characters talking must not push out what players say (keep). */
+  print(who, text, col, keep = false) { const p = document.createElement('p'), b = document.createElement('b'); b.style.color = col; b.textContent = who + ': '; p.append(b, text); if (keep) p.dataset.keep = 1; this.logEl.append(p); while (this.logEl.childElementCount > 9) (this.logEl.querySelector('p:not([data-keep])') || this.logEl.firstChild).remove(); setTimeout(() => p.classList.add('old'), keep ? 16000 : 9000); }
   openChat() { if (this.open) return; this.open = true; this.box.classList.add('open'); document.body.classList.add('chatting'); this.g.onChat && this.g.onChat(true); this.input.focus(); }
   close() { if (!this.open) return; this.open = false; this.box.classList.remove('open'); document.body.classList.remove('chatting'); this.input.blur(); this.g.onChat && this.g.onChat(false); }
   /** Whom you are most likely talking to. */
@@ -89,7 +95,7 @@ export class Friends {
     this.speak(text); if (this.g.crew && this.g.crew.hear(text)) return;
     const tw = this.g.airport && this.g.airport.traffic; if (tw && this.g.map.id === 'airport' && tw.hear(text)) return;
     if (this.g.aftermath && this.g.aftermath.hear(text)) return;
-    const near = this.all(40), names = near.map((n) => [this.mind(n).name, n]); this.print(this.g.net.on ? this.g.net.myName : this.playerName || 'You', text, '#9fd0ff'); this.g.player.talkT = this.g.simTime + 1.5; if (this.g.net.guest || (this.g.net.on && !near.length)) return; this.address(text, near, names);
+    const near = this.all(40), names = near.map((n) => [this.mind(n).name, n]); this.print(this.g.net.on ? this.g.net.myName : this.playerName || 'You', text, '#9fd0ff', this.g.net.on); this.g.player.talkT = this.g.simTime + 1.5; if (this.g.net.guest || (this.g.net.on && !near.length)) return; this.address(text, near, names);
   }
   /** Whom it was meant for, and what they make of it. */
   address(text, near, names) {
