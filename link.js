@@ -17,7 +17,7 @@ export const tiny = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i
 const T0 = performance.now(), now = () => (performance.now() - T0) / 1000;
 
 class Link {
-  constructor(code, host) { this.code = code; this.host = host; this.id = null; this.hostId = null; this.open = false; this.done = false; this.max = MAX; this.pic = null; this.every = () => 1; this.skip = () => false; this.onMsg = this.onState = this.onJoin = this.onLeave = this.onEnd = () => {}; }
+  constructor(code, host) { this.code = code; this.host = host; this.id = null; this.hostId = null; this.open = false; this.done = false; this.max = MAX; this.pic = null; this.every = () => 1; this.skip = () => false; this.onMsg = this.onState = this.onJoin = this.onLeave = this.onEnd = this.onCode = () => {}; }
   end(why) { if (this.done) return; this.close(); this.onEnd(why); }
 }
 
@@ -27,12 +27,23 @@ let lib = null;
 function peerjs() {
   return lib ||= new Promise((ok, no) => { if (window.Peer) { ok(window.Peer); return; } const s = document.createElement('script'); s.src = './vendor/peerjs.min.js'; s.onload = () => (window.Peer ? ok(window.Peer) : no(new Error('PeerJS did not start'))); s.onerror = () => { lib = null; no(new Error('PeerJS did not load')); }; document.head.append(s); });
 }
+/** How to find a way to each other: two places that tell a player their own outside address, and the relays of PeerJS for networks that let nothing direct through. */
+const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478', 'turn:eu-0.turn.peerjs.com:3478?transport=tcp'], username: 'peerjs', credential: 'peerjsp' }];
 /** Which introduction server to use: the public PeerJS one, or your own through ?peer=host:port/path. */
 function broker() {
-  const o = { debug: 0 }, q = new URLSearchParams(location.search).get('peer'); if (!q) return o;
+  const o = { debug: 0, config: { iceServers: ICE, sdpSemantics: 'unified-plan' } }, q = new URLSearchParams(location.search).get('peer'); if (!q) return o;
   const m = /^([\w.-]+)(?::(\d+))?(\/[\w/-]*)?$/.exec(q); if (m) { o.host = m[1]; if (m[2]) o.port = +m[2]; o.path = m[3] || '/'; o.secure = !/^(localhost|127\.)/.test(m[1]); if (!o.secure) o.config = { iceServers: [] }; } return o;
 }
-const WHY = { 'browser-incompatible': 'This browser cannot connect to other players', network: 'The connection service cannot be reached', 'server-error': 'The connection service cannot be reached', 'socket-error': 'The connection service cannot be reached', 'socket-closed': 'The connection service cannot be reached', 'peer-unavailable': 'No server with that code is open', 'ssl-unavailable': 'The connection service cannot be reached', webrtc: 'The connection to the other player failed' };
+/**
+ * Small notes that travel through the introduction service itself. They arrive where no direct connection gets through
+ * (most mobile networks), so the server list is made of them. A note is the request for a connection with something
+ * written on it: that is the one thing the public service passes on, it hangs up on anything else and on more than some
+ * kilobytes at once. notes() takes them out before PeerJS answers them with a real connection.
+ */
+const NOTE = 'n', SDP = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n', PICE = 7000;
+const note = (p, to, d) => { try { if (p.open) p.socket.send({ type: 'OFFER', dst: to, payload: { sdp: { type: 'offer', sdp: SDP }, type: 'data', connectionId: 'dc_' + Math.random().toString(36).slice(2, 12), label: NOTE, metadata: d, serialization: 'raw', reliable: true } }); } catch { /* the service hung up: keep() calls it again */ } };
+const notes = (p, hear, gone) => { const was = p._handleMessage; p._handleMessage = function (m) { const q = m && m.payload; if (m && m.type === 'OFFER' && q && q.label === NOTE) { if (typeof m.src === 'string' && q.metadata && typeof q.metadata === 'object') hear(m.src, q.metadata); return; } if (m && m.type === 'EXPIRE' && gone && typeof m.src === 'string') gone(m.src); was.call(this, m); }; };
+const WHY = { 'browser-incompatible': 'This browser cannot connect to other players', network: 'The connection service cannot be reached', 'server-error': 'The connection service cannot be reached', 'socket-error': 'The connection service cannot be reached', 'socket-closed': 'The connection service cannot be reached', 'peer-unavailable': 'No server with that code is open', 'ssl-unavailable': 'The connection service cannot be reached', webrtc: 'Your network and the one of the host let no direct connection through. Switch one of you between Wi-Fi and mobile data, then try again' };
 const PART = 11000, LATE = 'The connection to the server was lost';
 
 /** One wire to one other player: what is said within the same moment travels as one piece, what is long travels in parts. */
@@ -65,23 +76,39 @@ export class PeerLink extends Link {
     this.open = true; this.heard = now(); this.beat = setInterval(() => this.pulse(), 2500); this.pump = setInterval(() => { if (this.host) for (const q of this.conns.values()) q.p.flush(); else this.p.flush(); }, 40);
   }
   /** Open the server under the first name nobody uses. */
-  async stand() {
-    let bad = null; for (let i = 1; i <= SLOTS && !this.done; i++) {
-      const code = slot(i); if (PeerLink.busy.has(code)) continue; const r = await new Promise((ok) => { const p = new this.Peer(PRE + code, broker()), late = setTimeout(() => { p.destroy(); ok('network'); }, 15000); p.on('open', () => { clearTimeout(late); ok(p); }); p.on('error', (e) => { clearTimeout(late); if (this.peer !== p) { p.destroy(); ok(e.type || 'network'); } }); });
-      if (typeof r === 'string') { if (r === 'unavailable-id') { PeerLink.busy.add(code); continue; } bad = r; break; } this.code = code; this.peer = r; this.id = this.hostId = 'p1'; this.keep(r); r.on('connection', (c) => this.guest(c)); return;
+  async stand() { const r = await this.claim(); if (typeof r === 'string') { this.close(); throw Object.assign(new Error(r === 'full' ? 'All public servers are taken right now' : WHY[r] || WHY.network), { type: r }); } this.take(r); }
+  async claim() {
+    for (let i = 1; i <= SLOTS && !this.done; i++) {
+      const code = slot(i); if (PeerLink.busy.has(code)) continue; const r = await new Promise((ok) => { const p = new this.Peer(PRE + code, broker()), late = setTimeout(() => { p.destroy(); ok('network'); }, 15000); let up = false; p.on('open', () => { clearTimeout(late); if (!up) { up = true; ok({ p, code }); } }); p.on('error', (e) => { if (up) { if (e.type === 'unavailable-id' && this.peer === p) this.move(); return; } clearTimeout(late); p.destroy(); ok(e.type || 'network'); }); });
+      if (r !== 'unavailable-id') return r; PeerLink.busy.add(code);
     }
-    this.close(); throw Object.assign(new Error(bad ? WHY[bad] || WHY.network : 'All public servers are taken right now'), { type: bad });
+    return 'full';
   }
-  /** Stay in the list when the introduction service hangs up. */
-  keep(p) { p.on('disconnected', () => { if (!this.done) setTimeout(() => { try { if (!this.done && p.disconnected && !p.destroyed) p.reconnect(); } catch { /* the players stay connected without it */ } }, 1500); }); }
+  take({ p, code }) { this.code = code; this.peer = p; this.id = this.hostId = 'p1'; this.keep(p); p.on('connection', (c) => this.guest(c)); notes(p, (from, d) => this.asked(from, d)); this.onCode(code); }
+  /** Somebody took the name while this phone was asleep: go on under another one. Whoever is already here stays. */
+  async move() { if (this.moving || this.done) return; this.moving = true; (this.old ||= []).push(this.peer); PeerLink.busy.add(this.code); let r = 'network'; for (let i = 0; i < 40 && !this.done && typeof r === 'string'; i++) { if (i) await new Promise((k) => setTimeout(k, 4000)); r = await this.claim(); } this.moving = false; if (typeof r === 'string') return; if (this.done) r.p.destroy(); else this.take(r); }
+  /** Somebody looks at the server list: tell them what is on here, and show them the picture if they do not have it yet. */
+  asked(from, d) {
+    if (this.done) return; if (d.q === 'me') { if (from === this.peer.id) this.echo = now(); return; } if (d.q !== 'who') return; const t = now(); if (!(t - this.qt < 1)) { this.qt = t; this.qn = 0; } if (++this.qn > 40) return;
+    const k = this.card ? this.card() : {}; if (this.pic) k.pid = this.pid ||= tiny(this.pic); note(this.peer, from, { q: 'card', k }); if (this.pic && d.have !== k.pid) for (let i = 0, n = Math.ceil(this.pic.length / PICE); i < n; i++) note(this.peer, from, { q: 'pic', pid: k.pid, i, n, s: this.pic.slice(i * PICE, (i + 1) * PICE) });
+  }
+  /**
+   * Stay known to the introduction service. Phones cut the line without a word when the player looks at another app, so
+   * the host now and then writes to itself: when that does not come back, it hangs up and calls again.
+   */
+  keep(p) {
+    const mine = () => !this.done && !p.destroyed && this.peer === p, up = () => { try { if (mine() && p.disconnected) p.reconnect(); } catch { /* the players stay connected without it */ } }; p.on('disconnected', () => setTimeout(up, 1500)); if (!this.host) return;
+    let late = 0; const ask = (ms) => { if (!mine()) return; if (p.disconnected) { up(); return; } const t = now(); note(p, p.id, { q: 'me' }); clearTimeout(late); late = setTimeout(() => { if (mine() && !p.disconnected && !(this.echo >= t)) p.disconnect(); }, ms); }, look = () => { if (!document.hidden) ask(4000); }, sure = setInterval(() => ask(8000), 20000);
+    document.addEventListener('visibilitychange', look); addEventListener('online', look); (this.undo ||= []).push(() => { clearInterval(sure); clearTimeout(late); document.removeEventListener('visibilitychange', look); removeEventListener('online', look); });
+  }
   come() {
     return new Promise((ok, no) => {
-      let up = false; const p = this.peer = new this.Peer(broker()), fail = (m, t) => { if (up) return; clearTimeout(late); this.close(); no(Object.assign(new Error(m), { type: t })); }, late = setTimeout(() => fail(WHY.webrtc), 25000); this.keep(p); p.on('error', (e) => fail(WHY[e && e.type] || WHY.webrtc, e && e.type));
+      let up = false; const ways = new Set(), none = () => `${WHY.webrtc} (own address: ${ways.has('srflx') ? 'yes' : 'no'}, relay: ${ways.has('relay') ? 'yes' : 'no'})`, p = this.peer = new this.Peer(broker()), fail = (m, t) => { if (up) return; clearTimeout(late); this.close(); no(Object.assign(new Error(m), { type: t })); }, late = setTimeout(() => fail(none()), 30000); this.keep(p); p.on('error', (e) => fail(e && e.type !== 'webrtc' && WHY[e.type] || none(), e && e.type));
       p.on('open', () => {
         const c = p.connect(PRE + this.code, { label: 'e', reliable: true, serialization: 'raw' }); this.p = new Pipe(c, ([t, d, f]) => {
           this.heard = now(); if (t === '!you' && !up) { up = true; clearTimeout(late); this.id = String(d); this.hostId = 'p1'; this.quick(c); ok(); return; }
           if (t === '!full') { fail('That server is full'); return; } if (!up || t === '!ping') return; if (t === '!in') this.onJoin(String(d)); else if (t === '!out') { this.last.delete(String(d)); this.onLeave(String(d)); } else if (t[0] !== '!') this.onMsg(String(f || 'p1'), t, d);
-        }); const lost = () => { if (up) this.end(LATE); else fail(WHY.webrtc); }; c.on('close', lost); c.on('error', lost);
+        }); const lost = () => { if (up) this.end(LATE); else fail(none()); }; try { c.peerConnection.addEventListener('icecandidate', (e) => { if (e.candidate && e.candidate.type) ways.add(e.candidate.type); }); } catch { /* only for the message */ } c.on('close', lost); c.on('error', lost);
       });
     });
   }
@@ -109,16 +136,23 @@ export class PeerLink extends Link {
     this.k++; for (const q of this.conns.values()) { if (!free(q.s)) continue; let L = `p1|${n}|${me}`; for (const a of this.conns.values()) { if (a === q || !a.raw || q.got.get(a.id) === a.sn) continue; const e = this.every(a.id, q.id); if (e > 1 && (this.k + a.k) % e) continue; q.got.set(a.id, a.sn); const s = `${a.id}|${a.sn}|${a.raw}`; if (L.length + s.length > 14000) { go(q.s, L); L = s; } else L += '\n' + s; } go(q.s, L); }
   }
   pulse() { const t = now(); if (this.host) { for (const q of [...this.conns.values()]) if (t - q.heard > 15) this.drop(q); else q.p.say('!ping'); return; } this.p.say('!ping'); if (t - this.heard > 15) this.end('The server stopped answering'); }
-  close() { if (this.done) return; this.done = true; this.open = false; clearInterval(this.beat); clearInterval(this.pump); if (this.host && this.conns) for (const q of this.conns.values()) q.p.flush(); if (this.peer) try { this.peer.destroy(); } catch { /* already gone */ } if (this.conns) this.conns.clear(); }
+  close() { if (this.done) return; this.done = true; this.open = false; clearInterval(this.beat); clearInterval(this.pump); if (this.host && this.conns) for (const q of this.conns.values()) q.p.flush(); for (const u of this.undo || []) u(); for (const p of [this.peer, ...(this.old || [])]) if (p) try { p.destroy(); } catch { /* already gone */ } if (this.conns) this.conns.clear(); }
   /** Keep asking every well-known name who is there. tell(list, note, looking) is called whenever something changed. */
   static watch(tell) {
-    const W = { list: new Map(), off: false, timer: 0, peer: null }, close = (c) => { try { c.close(); } catch { /* it never opened */ } }, round = async () => {
-      clearTimeout(W.timer); if (W.off || W.on) return; W.on = true; tell(W.list, null, true); let bad = null; try { if (!W.peer || W.peer.destroyed || W.peer.disconnected) { if (W.peer) W.peer.destroy(); const Peer = await peerjs(); W.peer = await new Promise((ok, no) => { const p = new Peer(broker()), late = setTimeout(() => { p.destroy(); no(new Error(WHY.network)); }, 12000); p.on('open', () => { clearTimeout(late); ok(p); }); p.on('error', (e) => { if (e.type === 'peer-unavailable') return; clearTimeout(late); if (!p.open) p.destroy(); no(new Error(WHY[e.type] || WHY.network)); }); }); } } catch (e) { bad = e.message; }
+    const W = { list: new Map(), at: new Map(), half: new Map(), off: false, on: false, timer: 0, peer: null, word: 0, sent: 0 }, name = (id) => { const c = id.startsWith(PRE) ? id.slice(PRE.length) : ''; return /^S\d\d$/.test(c) ? c : null; }, rest = (ms) => new Promise((k) => setTimeout(k, ms)), drop = (c) => { W.list.delete(c); W.at.delete(c); W.half.delete(c); };
+    const hear = (id, d) => {
+      const c = name(id), old = W.list.get(c); if (W.off || !c) return; if (d.q === 'card' && d.k && typeof d.k === 'object') { const k = d.k; k.code = c; delete k.pic; if (old && old.pic && old.pid === k.pid) k.pic = old.pic; W.list.set(c, k); W.at.set(c, now()); tell(W.list, null, W.on); } else if (d.q === 'pic' && old && !old.pic && d.pid === old.pid && typeof d.s === 'string' && d.s.length <= PICE && d.n > 0 && d.n < 12 && d.i >= 0 && d.i < d.n) { let h = W.half.get(c); if (!h || h.pid !== d.pid || h.n !== d.n) W.half.set(c, h = { pid: d.pid, n: d.n, s: [] }); h.s[d.i] = d.s; for (let i = 0; i < h.n; i++) if (h.s[i] === undefined) return; W.half.delete(c); old.pic = h.s.join(''); tell(W.list, null, W.on); }
+    }, gone = (id) => { const c = name(id); if (c && !W.off && W.list.has(c) && now() - W.at.get(c) > 1.5) { drop(c); tell(W.list, null, W.on); } };
+    const call = async () => { const Peer = await peerjs(); return new Promise((ok, no) => { const p = new Peer(broker()), late = setTimeout(() => { p.destroy(); no(new Error(WHY.network)); }, 12000); p.socket.on('message', () => { W.word = now(); }); notes(p, hear, gone); p.on('open', () => { clearTimeout(late); ok(p); }); p.on('error', (e) => { if (e.type === 'peer-unavailable') return; clearTimeout(late); if (!p.open) p.destroy(); no(new Error(WHY[e.type] || WHY.network)); }); }); };
+    const round = async () => {
+      clearTimeout(W.timer); if (W.off || W.on) return; W.on = true; tell(W.list, null, true); let bad = null;
+      // nothing at all came back since the last round, not even that nobody is there: the line is dead
+      const P = W.peer; if (P && (P.destroyed || P.disconnected || (W.sent && W.word < W.sent && now() - W.sent > 5.5))) { P.destroy(); W.peer = null; } try { W.peer ||= await call(); } catch (e) { bad = e.message; }
       if (W.off) { if (W.peer) W.peer.destroy(); return; } if (bad) { W.on = false; tell(W.list, bad, false); W.timer = setTimeout(round, 9000); return; }
-      const seen = new Set(), all = [], ask = (i) => { const code = slot(i), old = W.list.get(code), c = W.peer.connect(PRE + code, { label: 'i', reliable: true, serialization: 'raw', metadata: { have: old && old.pic ? old.pid : 0 } }); if (!c) return; all.push(c); new Pipe(c, ([t, d]) => { if (t !== 'card' || !d || typeof d !== 'object' || W.off) return; seen.add(code); d.code = code; if (!d.pic && old && old.pid === d.pid) d.pic = old.pic; W.list.set(code, d); close(c); tell(W.list, null, true); }); };
-      let i = 1; const most = () => Math.min(SLOTS, 14 + Math.max(0, ...[...W.list.keys()].map((k) => +k.slice(1)))); await new Promise((done) => { const step = () => { if (W.off) { done(); return; } for (let k = 0; k < 4 && i <= most(); k++) ask(i++); if (i <= most()) setTimeout(step, 90); else if (!W.more) { W.more = true; setTimeout(step, 2600); } else setTimeout(done, 3600); }; W.more = false; step(); });
-      for (const c of all) close(c); for (const k of [...W.list.keys()]) if (!seen.has(k)) W.list.delete(k); PeerLink.busy = new Set(W.list.keys()); W.on = false; if (W.off) { W.peer.destroy(); return; } tell(W.list, null, false); W.timer = setTimeout(round, 7000);
-    }; round(); return { again: round, stop() { W.off = true; clearTimeout(W.timer); if (W.peer) W.peer.destroy(); } };
+      const most = () => Math.min(SLOTS, 14 + Math.max(0, ...[...W.list.keys()].map((k) => +k.slice(1)))); let i = 1; W.sent = now(); for (let k = 0; k < 2 && !W.off; k++) { while (i <= most() && !W.off) { for (let n = 0; n < 4 && i <= most(); n++, i++) { const c = slot(i), old = W.list.get(c); note(W.peer, PRE + c, { q: 'who', have: old && old.pic ? old.pid : 0 }); } await rest(90); } await rest(k ? 700 : 2200); }
+      W.on = false; if (W.off) { W.peer.destroy(); return; } for (const c of [...W.list.keys()]) if (now() - W.at.get(c) > 17) drop(c); PeerLink.busy = new Set(W.list.keys()); tell(W.list, null, false); W.timer = setTimeout(round, 6000);
+    }, look = () => { if (!document.hidden) round(); };
+    document.addEventListener('visibilitychange', look); round(); return { again: round, stop() { W.off = true; clearTimeout(W.timer); document.removeEventListener('visibilitychange', look); if (W.peer) W.peer.destroy(); } };
   }
 }
 

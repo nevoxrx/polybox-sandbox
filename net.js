@@ -59,7 +59,7 @@ export class Net {
     this.g = game; this.on = false; this.host = false; this.link = null; this.code = ''; this.title = ''; this.mode = 'sandbox'; this.pvp = true; this.players = new Map(); this.ids = new Map(); this.n = 0; this.nn = 0; this.replay = 0; this.quiet = 0; this.booming = 0; this.live = false; this.moving = new Set(); this.fresh = []; this.hits = []; this.people = new Map(); this.boomed = new Set(); this.lastBoom = []; this.known = new Map(); this.pile = []; this.busy = false; this.t = 0; this.npcAt = 0; this.propAt = 0; this.taps = new Map(); this.home = [];
     try { this.nick = txt(localStorage.getItem('polybox.nick') || '', 16); } catch { this.nick = ''; }
     const el = document.createElement('div'); el.id = 'nametags'; (document.getElementById('hud') || document.body).append(el); this.layer = el; this.tags = new Map();
-    this.wrap(); document.addEventListener('visibilitychange', () => { clearInterval(this.hidden); if (document.hidden && this.on) this.hidden = setInterval(() => this.tick(1), 1000); }); this.tag();
+    this.wrap(); document.addEventListener('visibilitychange', () => { clearInterval(this.hidden); if (document.hidden && this.on) this.hidden = setInterval(() => this.tick(1), 1000); this.awake(); }); this.tag();
   }
   get guest() { return this.on && !this.host; }
   get me() { return this.link ? this.link.id : null; }
@@ -78,7 +78,7 @@ export class Net {
   async open(o = {}) {
     const K = await best(); if (!K) throw new Error('This page cannot connect to other players here'); if (this.link) this.leave();
     const L = new K(newCode(), true); L.max = clamp(Math.round(o.max || MAX), 2, MAX); L.pic = o.pic || null; this.since = real(); this.title = txt(o.title, 28).trim() || `${this.myName}'s server`; this.mode = o.mode === 'rp' ? 'rp' : 'sandbox'; this.pvp = o.pvp !== false; const map = o.map || this.g.map.id;
-    L.card = () => ({ code: L.code, name: this.title, by: this.myName, map: this.live ? this.g.map.id : map, n: this.players.size + 1, max: L.max, mode: this.mode, up: Math.round(real() - this.since) }); this.hook(L); this.link = L; try { await L.start(); } catch (e) { this.link = null; throw e; }
+    L.card = () => ({ code: L.code, name: this.title, by: this.myName, map: this.live ? this.g.map.id : map, n: this.players.size + 1, max: L.max, mode: this.mode, up: Math.round(real() - this.since) }); this.hook(L); L.onCode = (c) => { if (this.link === L) this.code = c; }; this.link = L; try { await L.start(); } catch (e) { this.link = null; throw e; }
     this.host = true; this.code = L.code; this.begin(); if (!(await this.g.loadMap(map))) { this.leave(); throw new Error('That map could not be loaded'); } this.live = true; if (!this.on) throw new Error('The connection was lost'); this.g.onNet && this.g.onNet('open'); return this.code;
   }
   async join(code) {
@@ -88,10 +88,12 @@ export class Net {
       await this.arrive(txt(w.map, 20)); this.g.onNet && this.g.onNet('open');
     } catch (e) { const l = this.link; this.link = null; this.on = false; this.players.clear(); if (l) l.close(); throw e; }
   }
-  begin() { this.on = true; this.boomed.clear(); this.sentModel = this.g.settings.playerModel; this.people.clear(); this.known.clear(); this.moving.clear(); this.fresh.length = 0; this.hits.length = 0; this.n = 0; for (const p of this.g.map.props) { if (p.nid && !this.ids.has(p.nid)) p.nid = null; if (p.nid && p.nid[0] !== 'm' && p.nid[0] !== 's') { this.ids.delete(p.nid); p.nid = null; } if (this.host && p.spawned && !p.frag && !p.nid) this.fresh.push(p); } document.body.classList.add('online'); }
+  /** The screen stays on during a game with others: a phone that falls asleep takes its server with it. */
+  async awake() { if (!this.on || document.hidden || !navigator.wakeLock || (this.lock && !this.lock.released)) return; try { const l = await navigator.wakeLock.request('screen'); if (this.on) this.lock = l; else l.release(); } catch { /* not allowed here, or the battery is low */ } }
+  begin() { this.on = true; this.awake(); this.boomed.clear(); this.sentModel = this.g.settings.playerModel; this.people.clear(); this.known.clear(); this.moving.clear(); this.fresh.length = 0; this.hits.length = 0; this.n = 0; for (const p of this.g.map.props) { if (p.nid && !this.ids.has(p.nid)) p.nid = null; if (p.nid && p.nid[0] !== 'm' && p.nid[0] !== 's') { this.ids.delete(p.nid); p.nid = null; } if (this.host && p.spawned && !p.frag && !p.nid) this.fresh.push(p); } document.body.classList.add('online'); }
   async arrive(map) { this.live = false; this.coming = true; try { if (!(await this.g.loadMap(map))) throw new Error('That map could not be loaded'); } finally { this.coming = false; } if (!this.on) return; for (const p of this.players.values()) { p.npc = null; p.seat = null; } this.people.clear(); this.boomed.clear(); this.moving.clear(); this.fresh.length = 0; this.pile.length = 0; this.live = true; this.send('ready', { map }, this.link.hostId); }
   leave(why = null) {
-    const L = this.link; if (!L) return; this.link = null; const was = this.on; this.on = false; this.live = false; L.onMsg = L.onState = L.onLeave = L.onJoin = L.onEnd = () => {}; if (was && this.host) { L.send('bye', 1); setTimeout(() => L.close(), 450); } else L.close(); document.body.classList.remove('online'); for (const p of this.players.values()) this.unplay(p); this.players.clear(); for (const n of [...this.people.values()]) if (this.g.characters.npcs.includes(n)) this.g.characters.remove(n); this.people.clear();
+    const L = this.link; if (!L) return; this.link = null; const was = this.on; this.on = false; this.live = false; if (this.lock) { this.lock.release().catch(() => {}); this.lock = null; } L.onMsg = L.onState = L.onLeave = L.onJoin = L.onEnd = () => {}; if (was && this.host) { L.send('bye', 1); setTimeout(() => L.close(), 450); } else L.close(); document.body.classList.remove('online'); for (const p of this.players.values()) this.unplay(p); this.players.clear(); for (const n of [...this.people.values()]) if (this.g.characters.npcs.includes(n)) this.g.characters.remove(n); this.people.clear();
     for (const c of this.g.vehicles.cars.list) if (c.rail instanceof NetRail) c.rail.off(); this.layer.textContent = ''; this.tags.clear(); this.moving.clear(); for (const p of this.g.map.props) p.nOwn = p.nIn = null; this.host = false; if (was) { if (why) { this.g.ui.toast(why); this.g.friends.print('Server', why, '#ffb0a0'); } this.g.onNet && this.g.onNet('close', why); }
   }
   hook(L) {
