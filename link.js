@@ -44,7 +44,7 @@ const NOTE = 'n', SDP = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n', P
 const note = (p, to, d) => { try { if (p.open) p.socket.send({ type: 'OFFER', dst: to, payload: { sdp: { type: 'offer', sdp: SDP }, type: 'data', connectionId: 'dc_' + Math.random().toString(36).slice(2, 12), label: NOTE, metadata: d, serialization: 'raw', reliable: true } }); } catch { /* the service hung up: keep() calls it again */ } };
 const notes = (p, hear, gone) => { const was = p._handleMessage; p._handleMessage = function (m) { const q = m && m.payload; if (m && m.type === 'OFFER' && q && q.label === NOTE) { if (typeof m.src === 'string' && q.metadata && typeof q.metadata === 'object') hear(m.src, q.metadata); return; } if (m && m.type === 'EXPIRE' && gone && typeof m.src === 'string') gone(m.src); was.call(this, m); }; };
 /** The relay of this game (the folder relay/ of the repository), for players whose networks let nothing direct through. Empty: there is none. */
-const RELAY = '';
+const RELAY = 'wss://polybox-sandbox.ahhtornado9.workers.dev';
 /** ?relay=localhost:port tries one on this computer. */
 const relay = () => { const q = new URLSearchParams(location.search).get('relay'); return q && /^localhost:\d+$/.test(q) ? 'ws://' + q : RELAY; };
 /** One player at the other end of the relay, with the same face as a connection of PeerJS. */
