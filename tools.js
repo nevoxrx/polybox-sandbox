@@ -1299,7 +1299,7 @@ export class ToolSystem {
     const dp = pp.distanceTo(pos);
     if (dp < radius) {
       const fall = 1 - dp / radius;
-      pl.hurt(Math.round(95 * power * fall * fall), pos, 'melee');
+      pl.hurt(Math.round(95 * power * fall * fall), pos, 'blast');
       const dir = pp.sub(pos).normalize();
       pl.velocity.addScaledVector(dir, 9 * power * fall);
       pl.velocity.y = Math.max(pl.velocity.y, 4 * power * fall);

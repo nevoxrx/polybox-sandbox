@@ -53,7 +53,7 @@ import { Ride } from './ride.js';
 import { CARLIST } from './carlist.js';
 import { AIRLIST } from './airlist.js';
 import { AirHud } from './airhud.js';
-import { splash, MainMenu, mapLoading } from './menu.js';
+import { splash, MainMenu, mapLoading, calmSliders } from './menu.js';
 import { SheetSystem, addPaper, isPaper } from './sheets.js';
 import { DeviceSystem, testPage } from './devices.js';
 import './hardware.js';
@@ -355,11 +355,13 @@ function makeEnvMap(renderer) {
 /* ------------------------------------------------------------------------------------------ */
 
 function loadSettings() {
-  const d = { fov: 90, slowmo: 1, sens: 1.0, wind: 1, crowd: 3, gore: 2, playerModel: 'kodii', npcWander: true, npcFlee: true, playerDamage: true, npcReturnFire: true, crosshair: true, voices: true, rev: 2, volume: 1, destruction: true, physColor: '#4ac8ff', tool: 'spawner', spawnKind: 'crate', voiceVol: 1.3, micGain: 1.2, voiceNear: false, micClean: true, tools: {} };
+  const d = { fov: 90, slowmo: 1, sens: 1.0, wind: 1, crowd: 3, gore: 2, playerModel: 'kodii', npcWander: true, npcFlee: true, playerDamage: true, npcReturnFire: true, crosshair: true, voices: true, rev: 3, volume: 1, destruction: true, physColor: '#4ac8ff', tool: 'spawner', spawnKind: 'crate', voiceVol: 1.3, micGain: 1.2, voiceNear: false, micClean: true, tools: {} };
   try {
     const s = JSON.parse(localStorage.getItem('devsandbox.settings') || '{}');
     // settings saved before Kodii became the main character get the new default model
     if (!s.rev || s.rev < 2) { s.playerModel = 'kodii'; s.rev = 2; }
+    // scrolling through the options on a phone used to drag the sliders along, down to no blood at all: that one goes back to where it was
+    if (s.rev < 3) { delete s.gore; s.rev = 3; }
     if (s.playerModel && !isUnlocked(s.playerModel)) s.playerModel = 'kodii';
     return { ...d, ...s, slowmo: 1 };
   } catch (e) { return d; }
@@ -367,7 +369,7 @@ function loadSettings() {
 function saveSettings(s) {
   try {
     localStorage.setItem('devsandbox.settings', JSON.stringify({
-      fov: s.fov, sens: s.sens, wind: s.wind, playerModel: s.playerModel, npcWander: s.npcWander, npcFlee: s.npcFlee, playerDamage: s.playerDamage, npcReturnFire: s.npcReturnFire, crosshair: s.crosshair, voices: s.voices, crowd: s.crowd, gore: s.gore, quality: s.quality, fps: s.fps, rev: 2,
+      fov: s.fov, sens: s.sens, wind: s.wind, playerModel: s.playerModel, npcWander: s.npcWander, npcFlee: s.npcFlee, playerDamage: s.playerDamage, npcReturnFire: s.npcReturnFire, crosshair: s.crosshair, voices: s.voices, crowd: s.crowd, gore: s.gore, quality: s.quality, fps: s.fps, rev: 3,
       physColor: s.physColor, tool: s.tool, spawnKind: s.spawnKind, tools: s.tools, volume: s.volume, destruction: s.destruction, voiceVol: s.voiceVol, micGain: s.micGain, voiceNear: s.voiceNear, micClean: s.micClean,
     }));
   } catch (e) { /* storage unavailable */ }
@@ -506,14 +508,14 @@ async function boot() {
     voice: { type: 'm', rate: 1.0 },
     /** Take damage from an attacker at world position `from` ('melee' or 'gunshot'). */
     hurt(amount, from, kind = 'gunshot') {
-      if (this.dead || game.vehicles.driving || (!settings.playerDamage && !game.net.on) || (mode !== 'play' && mode !== 'menu')) return; if (game.rp.soak(amount)) amount = 0;
+      if (this.dead || game.vehicles.driving || (!settings.playerDamage && !game.net.on) || (mode !== 'play' && mode !== 'menu' && mode !== 'desk')) return; if (game.rp.soak(amount)) amount = 0;
       this.health = Math.max(0, this.health - amount);
       this.hurtAt = clock;
       game.friends.defend(from);
       const dx = this.position.x - from.x, dz = this.position.z - from.z;
       const d = Math.max(1e-3, Math.hypot(dx, dz));
-      if (kind === 'burn') { hurtFlash = Math.min(1, hurtFlash + 0.25); if (this.health <= 0) { this.die(from, false); return; } if (clock - lastPain > 1.1) { lastPain = clock; playVoice(game, { x: this.position.x, y: this.position.y + 1.5, z: this.position.z }, this.voice, 'scream', 0.9, { pain: 0.5 }); } return; }
-      const melee = kind === 'melee';
+      if (kind === 'burn') { hurtFlash = Math.min(1, hurtFlash + 0.25); if (this.health <= 0) { this.die(from, false, 'burn'); return; } if (clock - lastPain > 1.1) { lastPain = clock; playVoice(game, { x: this.position.x, y: this.position.y + 1.5, z: this.position.z }, this.voice, 'scream', 0.9, { pain: 0.5 }); } return; }
+      const blast = kind === 'blast', melee = kind === 'melee' || blast; this.blow = amount / 60;
       // shoved away from the hit, view knocked off target
       this.velocity.x += (dx / d) * (melee ? 3.4 : 1.1);
       this.velocity.z += (dz / d) * (melee ? 3.4 : 1.1);
@@ -525,10 +527,13 @@ async function boot() {
       hurtDirT = 1.2;
       const head = { x: this.position.x, y: this.position.y + 1.5, z: this.position.z };
       if (!melee) fleshSound(game, head, 0.7);
-      if (this.health <= 0) { this.die(from, melee); return; }
+      if (this.health <= 0) { this.die(from, melee, kind); return; }
       if (clock - lastPain > 0.45) { lastPain = clock; playVoice(game, head, this.voice, Math.random() < 0.6 ? 'hit' : 'grunt', 0.55); }
     },
-    die(from, melee) {
+    /** What the others see on this player: kept for the body that falls. A limb or a head only comes off with the shot that kills. */
+    wound(put, k) { const c = this.corpse; if (this.dead) { if (c && game.characters.npcs.includes(c)) put(c); return; } this.marks.push([game.simTime, put, k]); if (this.marks.length > 12) this.marks.shift(); },
+    marks: [],
+    die(from, melee, how = melee ? 'melee' : 'gunshot') {
       if (this.fly && game.setFly) game.setFly(false);
       this.dead = true;
       this.deadAt = clock;
@@ -543,6 +548,7 @@ async function boot() {
       if (game.tools.held) game.tools.release(false);
       if (this.corpse && game.characters.npcs.includes(this.corpse)) game.characters.remove(this.corpse);
       this.corpse = game.characters.spawnPlayerBody(settings.playerModel, this.position, this.yaw + Math.PI, this.velocity);
+      const W = this.marks; this.marks = []; for (const [t, put, k] of W) if (!/[hs]/.test(k) || game.simTime - t < 1) put(this.corpse); if (!game.net.hitBy) game.gore.slain(this.corpse, from, how, this.blow);
       const d = new THREE.Vector3(this.position.x - from.x, 0, this.position.z - from.z); if (d.lengthSq() < 1e-6) d.z = 1; d.normalize();
       if (!melee) game.characters.blood.hit(new THREE.Vector3(this.position.x, this.position.y + 1.2, this.position.z).addScaledVector(d, 0.14), d, d.clone().negate(), 1, { x: 0, y: 0, z: 0 });
       pCol.setCollisionGroups(igroups(GROUP.PLAYER, GROUP.STATIC));
@@ -553,7 +559,7 @@ async function boot() {
       for (const a of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.6, -2.6]) { const w = deathRoom(-0.42, this.yaw + a); if (w > best + 0.3) { best = w; deathCam.turn = a; } if (w >= DEATH.dist - 0.4) break; }
     },
     respawn() {
-      this.dead = false;
+      this.dead = false; this.marks.length = 0;
       this.health = 100;
       this.roll = 0; this.eyeOffset = 0;
       deathEl.style.opacity = 0;
@@ -1361,7 +1367,7 @@ async function boot() {
   setLoad(0.6, 'Rendering spawn-menu previews');
   await menu.renderThumbs((p) => setLoad(0.6 + p * 0.38));
 
-  main = game.mainMenu = new MainMenu({
+  calmSliders(); main = game.mainMenu = new MainMenu({
     click: () => { game.audio.init(); game.audio.ui(); }, get: (k) => settings[k],
     onOption: (k, v) => { settings[k] = v; if (k === 'volume') game.audio.setVolume(v); if (k === 'voiceVol') game.voicechat.volume(v); if (k === 'micGain' && game.voicechat.mic) game.voicechat.mic.gain.gain.value = v; if (k === 'crosshair') showCross(); if (k === 'gore' && !v) game.characters.clearBlood(); if (k === 'crowd' && game.crowd) game.crowd.resize(); saveSettings(settings); if (k === 'quality') game.perf.apply(); if (menu.syncOptions) menu.syncOptions(); },
     onPlay: async (id) => { const same = game.map.id === id && !main.played; if (!same && !(await loadMap(id))) return; main.played = true; setMode('play'); },

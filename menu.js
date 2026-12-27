@@ -34,6 +34,19 @@ export function splash(quick) {
   return wait(Math.max(0, 10600 - performance.now()));
 }
 
+/**
+ * A finger that scrolls a page past a slider must not move the slider. The slider only follows a finger that goes sideways,
+ * or one that taps on it and leaves.
+ */
+export function calmSliders(doc = document) {
+  let G = null; const back = () => { if (G && G.el.value !== G.v) G.el.value = G.v; }, tell = (el) => { for (const t of ['input', 'change']) el.dispatchEvent(new Event(t, { bubbles: true })); };
+  doc.addEventListener('touchstart', (e) => { const el = e.target; if (e.touches.length > 1 || !el || el.type !== 'range') { if (G && G.go !== 1) back(); G = null; return; } const t = e.touches[0]; G = { el, v: el.value, to: null, x: t.clientX, y: t.clientY, go: 0 }; }, { capture: true, passive: true });
+  doc.addEventListener('touchmove', (e) => { if (!G || G.go) return; const t = e.touches[0], x = Math.abs(t.clientX - G.x), y = Math.abs(t.clientY - G.y); if (Math.max(x, y) < 7) return; G.go = x > y ? 1 : -1; if (G.go < 0) back(); }, { capture: true, passive: true });
+  for (const k of ['input', 'change']) doc.addEventListener(k, (e) => { if (!G || G.own || G.el !== e.target || G.go === 1) return; e.stopImmediatePropagation(); if (G.go === 0) G.to = G.el.value; back(); }, true);
+  doc.addEventListener('touchend', () => { const g = G; if (!g) return; if (g.go === 0 && g.to !== null) { g.own = true; g.el.value = g.to; tell(g.el); } if (g.go === -1) back(); setTimeout(() => { if (G === g) G = null; }, 60); }, { capture: true, passive: true });
+  doc.addEventListener('touchcancel', () => { const g = G; if (!g) return; if (g.go !== 1) { g.go = -1; back(); } setTimeout(() => { if (G === g) G = null; }, 60); }, { capture: true, passive: true });
+}
+
 export class MainMenu {
   /** h: { onPlay(map) -> promise, onOption(key, value), get(key), onBack() } */
   constructor(h) {

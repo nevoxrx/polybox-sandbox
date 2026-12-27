@@ -852,6 +852,10 @@ export class WeaponSystem {
       if (g.crowd && g.crowd.on && g.crowd.shot(origin, dir, hit ? hit.timeOfImpact ?? hit.toi : 400)) hit = g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider);
       if (g.map.folk && g.map.folk.shot(origin, dir, hit ? hit.timeOfImpact ?? hit.toi : 400)) hit = g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider);
       let toi = hit ? (hit.timeOfImpact ?? hit.toi) : 400;
+      { // people inside a train or an aircraft: a window does not stop the bullet, and whoever is only drawn there gets a body
+        const F = g.map.folk, info = hit && g.colliderInfo.get(hit.collider.handle), from = (t, l) => { const at = origin.clone().addScaledVector(dir, t); ray.origin.x = at.x; ray.origin.y = at.y; ray.origin.z = at.z; const q = g.world.castRayAndGetNormal(ray, l, true, undefined, igroups(GROUP.PLAYER, GROUP.NPC | GROUP.RAGDOLL), g.player.collider); if (q) { hit = q; toi = t + (q.timeOfImpact ?? q.toi); } return !!q; };
+        let wall = !hit || !!(info && info.train); if (F && info && info.train) { const t = F.glass(origin, dir, toi); if (t && from(t, 3.4)) wall = false; } const on = (F && F.rider(origin, dir, toi, wall)) || (g.cabin && g.cabin.shot(origin, dir, toi)) || 0; if (on) from(on, 1.6);
+      }
       let water = false;
       if (dir.y < -1e-3) for (const q of [C, ...MAP.pools]) {
         if (origin.y <= q.surface) continue;

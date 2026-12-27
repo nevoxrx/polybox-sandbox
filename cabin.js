@@ -66,6 +66,13 @@ export class Cabin {
   /** One of them falls out with the wreckage. */
   fall(c, s) { const g = this.g, ch = g.characters; if (ch.npcs.length > ch.maxNPCs - 2 || !c.body.isValid()) return; const l = this.kit.looks.all[s.look], w = c.world(V(s.x, s.y, s.z), V()), v = c.vel(w), n = ch.spawn(l.id, w, s.yaw, { seed: l.seed }); if (!n) return; n.toRagdoll('ram', { living: false }); if (n.ragdoll) for (const b of Object.values(n.ragdoll.parts)) if (b.body.isValid()) b.body.setLinvel({ x: v.x * 0.9 + rand(-5, 5), y: v.y + rand(-3, 4), z: v.z * 0.9 + rand(-5, 5) }, true); }
 
+  /** A bullet through the cabin, before it meets anything solid: whoever it gets to first becomes a body, limp but alive. Returns how far that is, or 0. */
+  shot(o, d, max) {
+    const c = this.now, A = c && this.full.get(c); if (!A || !this.kit || !c.body.isValid()) return 0; c.prop.group.updateMatrixWorld(); const a = _l.copy(o).applyMatrix4(_m.copy(c.prop.group.matrixWorld).invert()), v = _d.copy(d).transformDirection(_m), h = v.x * v.x + v.z * v.z; if (h < 1e-6) return 0; let b = null, bd = Math.min(max, 60);
+    for (const s of A.S) { if (s.dead || (s.wait > 0 && s.st !== 'out' && s.st !== 'sit')) continue; const x = s.x - a.x, z = s.z - a.z, t = (x * v.x + z * v.z) / h; if (t < 0 || t > bd || Math.hypot(v.x * t - x, v.z * t - z) > 0.3) continue; const y = a.y + v.y * t - s.y; if (y < 0 || y > (s.sat ? 1.34 : 1.86)) continue; bd = t; b = s; } if (!b) return 0;
+    const g = this.g, l = this.kit.looks.all[b.look], w = c.world(V(b.x, b.sat ? b.y - 0.32 : b.y, b.z), V()), u = c.vel(w); A.S.splice(A.S.indexOf(b), 1); A.n = A.S.filter((s) => s.at).length; this.scare(c, 45); const n = b.sat ? g.characters.slump(l.id, w, c.yaw + b.yaw, { seed: l.seed }, { x: u.x, y: u.y, z: u.z }) : (g.characters.room(), g.characters.spawn(l.id, w, c.yaw + b.yaw, { seed: l.seed })); if (!n) return 0; n.stray = g.simTime; const W = g.world; if (W.propagateModifiedBodyPositionsToColliders) W.propagateModifiedBodyPositionsToColliders(); if (W.updateSceneQueries) W.updateSceneQueries(); return Math.max(0.01, bd - 0.75);
+  }
+
   /** Once a frame: move them, and draw the cabin that is close enough to look into. */
   update(dt, cam) {
     const g = this.g; let best = null, bd = 75; for (const [c, A] of this.full) { if (!c.body.isValid() || c.isPiece || !g.vehicles.cars.list.includes(c)) { this.drop(c); continue; } if (dt > 1e-5) this.step(c, A, Math.min(dt, 0.1)); const p = c.prop.group.position, d = cam.position.distanceTo(p) - c.S.L * 0.5; if (d < bd && this.full.has(c)) { bd = d; best = c; } }

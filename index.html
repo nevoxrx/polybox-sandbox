@@ -34,6 +34,7 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1015; color: var(--ink); font-family: var(--font); -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   body { overscroll-behavior: none; }
   #app, #app canvas, #touch { touch-action: none; }
+  input[type=range] { touch-action: pan-y; }
   #app { position: fixed; inset: 0; }
   #app canvas { display: block; width: 100%; height: 100%; outline: none; }
   body.freelook #app canvas { cursor: none; }
@@ -365,7 +366,7 @@
   .pm.sel { border-color: var(--sel); box-shadow: 0 0 0 2px rgba(224,138,44,.85); }
   .row { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 2px; font-size: 12px; color: #e6e6e6; }
   .row b { min-width: 46px; padding: 1px 4px; border: 1px solid #111; border-radius: 2px; background: #e8e8e8; font: 11px var(--mono); text-align: right; color: #111; }
-  #spawnmenu input[type=range] { width: 100%; height: 20px; margin: 0 0 6px; background: transparent; -webkit-appearance: none; appearance: none; touch-action: pan-x; }
+  #spawnmenu input[type=range] { width: 100%; height: 20px; margin: 0 0 6px; background: transparent; -webkit-appearance: none; appearance: none; }
   #spawnmenu input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #151515; box-shadow: 0 1px 0 rgba(255,255,255,.12); }
   #spawnmenu input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 18px; margin-top: -7px; border-radius: 2px; border: 1px solid #111; background: linear-gradient(180deg, #f0f0f0, #a8a8a8); }
   #spawnmenu input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: #151515; }

@@ -2055,6 +2055,16 @@ export class CharacterManager {
     npc.body.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true);
     npc.toRagdoll('player'); npc.voice = null; npc.groansLeft = 0; this.npcs.push(npc); npc.updateRagdoll(0); return npc;
   }
+  /** Everybody is out already and one more has to be real: whoever is far away or behind the player goes, friends and people with a job stay. */
+  room() {
+    const L = this.npcs.filter((n) => n.alive && !n.net && !n.boss && !n.isPlayer); if (L.length < this.maxNPCs - 1) return; const c = this.game.camera, f = c.getWorldDirection(new THREE.Vector3()), v = new THREE.Vector3(); let b = null, bs = -1e9;
+    for (const n of L) { const m = n.mind, s = n.soul; if ((m && (m.friend || m.order || m.job || m.saved)) || (s && (s.held || s.hot > this.game.simTime))) continue; v.copy(n.root.position).sub(c.position); const d = v.length(), k = Math.min(d, 80) + (v.dot(f) < d * 0.35 ? 60 : 0) + (n.stray ? 25 : 0) + (s ? 15 : 0) - (n.seat ? 20 : 0); if (k > bs) { bs = k; b = n; } } if (b) this.remove(b);
+  }
+  /** Somebody of a crowd that is only drawn becomes a body that sits: seat is the height of the seat. Limp, but alive. */
+  slump(id, pos, yaw, opts, vel = null) {
+    this.room(); const n = this.spawn(id, pos, yaw, opts); if (!n) return null; const P = n.parts; P.torso.rotation.set(-0.06, 0, 0); for (const s of ['L', 'R']) { P['thigh' + s].rotation.set(-1.42, 0, s === 'L' ? 0.06 : -0.06); P['shin' + s].rotation.set(1.36, 0, 0); P['upperArm' + s].rotation.set(-0.42, 0, s === 'L' ? 0.1 : -0.1); P['foreArm' + s].rotation.set(-0.95, 0, 0); } n.stray = this.game.simTime; n.root.updateMatrixWorld(true);
+    if (vel) n.body.setLinvel(vel, true); n.toRagdoll('shot', { living: true }); if (n.ragdoll && vel) for (const b of [...Object.values(n.ragdoll.parts).map((q) => q.body), ...n.ragdoll.links]) if (b.isValid()) { b.enableCcd(false); b.setLinvel(vel, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); } const w = this.game.world; if (w.propagateModifiedBodyPositionsToColliders) w.propagateModifiedBodyPositionsToColliders(); if (w.updateSceneQueries) w.updateSceneQueries(); return n;
+  }
   spawn(archId, pos, yaw, opts) {
     const alive = this.npcs.filter((n) => n.alive && !n.net && !n.boss);
     if (alive.length >= this.maxNPCs) this.remove(alive.find((n) => n.soul && !n.soul.held && !(n.soul.hot > this.game.simTime)) || alive.find((n) => n.stray && !(n.mind && n.mind.friend)) || alive.find((n) => !n.seat && !(n.mind && n.mind.friend)) || alive.find((n) => !(n.mind && n.mind.friend)) || alive[0]);

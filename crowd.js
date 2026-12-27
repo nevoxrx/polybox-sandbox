@@ -38,6 +38,7 @@ export function stride(P, ph, v) {
   P[12] = Math.min(0.3, v * 0.03 + run * 0.1); P[13] = clamp((z[0] - z[1]) * (0.32 + run * 0.15), -0.32, 0.32); P[14] = -P[13]; P[15] = -P[12] * 0.7; return drop;
 }
 export const POSES = {
+  duck(P, s, t) { const w = Math.sin(t * 12 + s.r * 9) * 0.03; P[0] = P[3] = -1.33; P[1] = P[4] = 1.33; P[2] = P[5] = 0; P[6] = -2.3 + w; P[7] = -0.1; P[8] = -1.5; P[9] = -2.3 - w; P[10] = 0.1; P[11] = -1.5; P[12] = 0.62 + Math.sin(t * 11 + s.r * 5) * 0.02; P[13] = 0; P[14] = (s.r - 0.5) * 0.4; P[15] = 0.35; return 0.31; },
   stand(P, s, t) { legs(P, 0.02, 0, -0.02, 0, 0.014); P[6] = 0.02; P[7] = 0.08; P[8] = -0.16; P[9] = 0.02; P[10] = -0.08; P[11] = -0.16; P[12] = 0.01; P[13] = 0; P[14] = Math.sin(t * 0.31 + s.r * 20) * 0.45; P[15] = Math.sin(t * 0.23 + s.r * 9) * 0.06; return 0.014; },
   phone(P, s, t) { POSES.stand(P, s, t); P[6] = -0.62; P[7] = 0.02; P[8] = -1.55; P[14] = 0.12; P[15] = 0.42 + Math.sin(t * 0.7 + s.r * 9) * 0.05; return 0.014; },
   call(P, s, t) { POSES.stand(P, s, t); P[9] = -0.55; P[10] = -0.42; P[11] = -2.25; P[14] = Math.sin(t * 0.5 + s.r * 9) * 0.5; P[6] = -0.25 + Math.sin(t * 2.1 + s.r * 7) * 0.12; P[8] = -0.6 + Math.sin(t * 3.1) * 0.2; return 0.014; },

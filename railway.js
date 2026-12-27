@@ -124,7 +124,7 @@ export class Railway {
   clock() { return this.trains.map((T) => [Math.round(T.tau % T.K.cycle * 100) / 100 + (T.tau % T.K.cycle < 0 ? T.K.cycle : 0), Math.round(T.late * 10) / 10]); }
   sync(L) { L.forEach((r, i) => { const T = this.trains[i]; if (!T || !r) return; const C = T.K.cycle; let d = (r[0] + 0.1 - T.tau) % C; if (d > C / 2) d -= C; if (d < -C / 2) d += C; T.tau += Math.abs(d) > 1.2 ? d : d * 0.5; T.late = r[1]; T.stay = false; T.drive = null; }); }
   /** Solid cars near the player: detailed ones where somebody can walk, a plain box for anything quick. */
-  choose(T, P) { T.solid = false; for (const c of T.cars) { const d = Math.hypot(c.x - P.x, c.z - P.z) - 13, want = d < 34 ? (T.v < 9 || c.t.freight || (this.on && this.on.T === T) ? 'full' : 'box') : null; if (want !== (c.slot ? c.slot.kind : null)) { if (c.slot) this.park(c); if (want) this.take(c, want); } if (c.slot) T.solid = true; } }
+  choose(T, P) { T.solid = false; for (const c of T.cars) { const d = Math.hypot(c.x - P.x, c.z - P.z) - 13, want = d < 34 ? (T.v < 9 || c.load > this.g.simTime || c.t.freight || (this.on && this.on.T === T) ? 'full' : 'box') : null; if (want !== (c.slot ? c.slot.kind : null)) { if (c.slot) this.park(c); if (want) this.take(c, want); } if (c.slot) T.solid = true; } }
   unload(T) { for (const c of T.cars) if (c.slot) this.park(c); T.solid = false; }
   park(c) { c.slot.b.setEnabled(false); c.slot.free = true; c.slot = null; }
   take(c, kind) {

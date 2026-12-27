@@ -1,5 +1,5 @@
 /**
- * The old network camera: it turns, tilts and zooms by motor, sends a grey picture and terrible sound to any computer that
+ * The old network camera: it turns, tilts and zooms by motor, sends a poor picture and terrible sound to any computer that
  * knows its address, and says out loud whatever is sent back to it. Everything here happens inside the game: addresses come
  * from the ranges that are reserved for documentation, and nothing ever leaves the server the players are on.
  */
@@ -12,6 +12,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), D = Math.PI / 180
 const _a = V(), _b = V(), _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _t = new THREE.Quaternion(), UP = V(0, 1, 0), RIGHT = V(1, 0, 0), AT = new THREE.Vector2(0, 0);
 export const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
 const NETS = ['203.0.113', '198.51.100', '192.0.2'], PORTS = [81, 80, 8080, 8081, 88, 8090];
+const NIGHT = 0.2, DAY = 0.28, LIT = 0.5, BRIGHT = 0.62; // how bright the raw picture is when the camera gives up on colour, and when it takes it back: by day, and under a night sky
 export const LIMIT = { pan: 175, up: 85, down: -25, zoom: 5 };
 
 export class IpCam extends Device {
@@ -33,7 +34,7 @@ export class IpCam extends Device {
   signal(v) { this.plug(!!v); }
   plug(v) { if (this.dead || v === this.on) return; this.on = v; this.since = real(); this.noise('bandpass', v ? 1900 : 1300, 2, 0.4, 0.04); if (v) this.sound('sine', 1240, 1240, 0.05, 0.12, 0.9); this.onToggle(v); this.tell(); }
   onToggle() { if (!this.on) this.s.vp = this.s.vt = this.s.vz = 0; this.glow(); }
-  glow() { const v = this.live; if (this.lamp) this.lamp.emissiveIntensity = v ? 1.3 : 0; if (this.irl) this.irl.emissiveIntensity = v && this.s.ir ? 0.55 : 0; for (const m of this.meshes('plug')) m.visible = this.on; }
+  glow() { const v = this.live; if (this.lamp) this.lamp.emissiveIntensity = v ? 1.3 : 0; if (this.irl) this.irl.emissiveIntensity = v && (this.dark ?? (this.s.ir === 2 || (this.s.ir === 1 && !!this.g.cams && this.g.cams.night))) ? 0.55 : 0; for (const m of this.meshes('plug')) m.visible = this.on; }
 
   /* ------------------------------------------------ motors ------------------------------------------------ */
   /** Which way it looks: pan to the right, then tilt up, both in degrees. */
@@ -47,7 +48,7 @@ export class IpCam extends Device {
   nudge(dp, dt) { const s = this.s; s.pat = s.vp = s.vt = 0; s.p = clamp(s.p + dp, -LIMIT.pan, LIMIT.pan); s.t = clamp(s.t + dt, LIMIT.down, LIMIT.up); this.busy = 0.15; this.tell(true); }
   patrol(n) { const s = this.s; s.pat = s.pat === n ? 0 : n; s.vp = s.vt = 0; s.dir = 1; this.tell(); }
   home() { const s = this.s; s.pat = 3; s.vp = s.vt = 0; this.tell(); }
-  set(k, v) { this.s[k] = v; if (k === 'ir') { this.noise('bandpass', 3400, 4, 0.12, 0.012); this.glow(); } this.tell(); }
+  set(k, v) { this.s[k] = v; this.tell(); }
   tell(soft = false) { if (this.g.cams) this.g.cams.tell(this, soft); }
   update(dt) {
     const s = this.s; if (this.live && !this.stuck) {
@@ -79,7 +80,7 @@ function trash(ac, clip, { hp = 420, lp = 2700, rate = 7600, bits = 22, drop = 0
 }
 
 const VERT = 'varying vec2 u; void main() { u = vec2(uv.x, 1.0 - uv.y); gl_Position = vec4(position.xy, 0.0, 1.0); }';
-/** What the sensor makes of the light: a bent, smeared, noisy picture, grey as long as the infrared lamps are on. */
+/** What the sensor makes of the light: a bent, smeared, noisy picture, in colour by day and grey as long as the infrared lamps are on. */
 const FRAG = `uniform sampler2D t; uniform vec2 px; uniform float gain, grey, time, br, ct, lamp, big; varying vec2 u;
 float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + time * 7.13) * 43758.5453); }
 vec3 at(vec2 p) { return texture2D(t, clamp(p, px * 0.5, 1.0 - px * 0.5)).rgb; }
@@ -107,7 +108,7 @@ export class Cams {
   tell(d, soft) { const N = this.g.net; if (!N.on || !N.live || N.replay || this.hush || !d.prop.nid) return; const t = real(); if (soft && t - (d.toldT || 0) < 0.16) { this.queue.set(d, d.toldT + 0.16); return; } d.toldT = t; this.queue.delete(d); N.send('cam', this.row(d)); }
   told(d) {
     if (!Array.isArray(d) || typeof d[0] !== 'string') return; const p = this.g.net.find(d[0]), c = p && p.dev; if (!c || c.kind !== 'ipcam') return; const n = (i, a, b, v = 0) => (Number.isFinite(d[i]) ? clamp(d[i], a, b) : v), i = (k, a, b, v) => Math.round(n(k, a, b, v)), s = c.s;
-    this.hush = true; try { if (!c.dead && !!d[1] !== c.on) c.plug(!!d[1]); Object.assign(s, { p: n(2, -LIMIT.pan, LIMIT.pan), t: n(3, LIMIT.down, LIMIT.up), z: n(4, 1, LIMIT.zoom, 1), vp: n(5, -1, 1), vt: n(6, -1, 1), vz: n(7, -1, 1), pat: i(8, 0, 3), dir: n(9, -1, 1) < 0 ? -1 : 1, ir: i(10, 0, 1), fl: i(11, 0, 1), br: i(12, 0, 10, 5), ct: i(13, 0, 10, 5), vo: i(14, 0, 10, 8), vi: i(15, 0, 10, 8), pin: n(16, 0, 4294967295) >>> 0, nm: typeof d[17] === 'string' ? d[17].replace(/[^\x20-\x7e]/g, '').slice(0, 20) : 'IP Camera' }); c.busy = 0.15; c.glow(); } finally { this.hush = false; }
+    this.hush = true; try { if (!c.dead && !!d[1] !== c.on) c.plug(!!d[1]); Object.assign(s, { p: n(2, -LIMIT.pan, LIMIT.pan), t: n(3, LIMIT.down, LIMIT.up), z: n(4, 1, LIMIT.zoom, 1), vp: n(5, -1, 1), vt: n(6, -1, 1), vz: n(7, -1, 1), pat: i(8, 0, 3), dir: n(9, -1, 1) < 0 ? -1 : 1, ir: i(10, 0, 2, 1), fl: i(11, 0, 1), br: i(12, 0, 10, 5), ct: i(13, 0, 10, 5), vo: i(14, 0, 10, 8), vi: i(15, 0, 10, 8), pin: n(16, 0, 4294967295) >>> 0, nm: typeof d[17] === 'string' ? d[17].replace(/[^\x20-\x7e]/g, '').slice(0, 20) : 'IP Camera' }); c.busy = 0.15; c.glow(); } finally { this.hush = false; }
   }
   whole(to) { for (const d of this.list) if (d.prop.nid && !d.dead) this.g.net.send('cam', this.row(d), to); }
 
@@ -119,15 +120,22 @@ export class Cams {
     const t = real(); this.T += dt; for (const [d, at] of this.queue) if (t >= at) { this.queue.delete(d); this.tell(d); } this.sound(t); for (const [d, v] of this.views) { if (!d.live) v.cv = null; if (t - v.want > 6) this.views.delete(d); } this.react(t);
     if (this.reading || t < this.next) return; let b = null; for (const v of this.views.values()) if (t - v.want < 0.5 && v.d.live && !v.d.blind && (!b || v.at < b.at)) b = v; if (!b) return; const mob = this.g.isMobile; this.next = t + (this.g.perf.shed ? 0.2 : mob ? 0.12 : 0.075); b.at = t; try { this.shoot(b, t - (b.full || -9) < 0.5); } catch (e) { if (!this.sick) { this.sick = true; console.warn('camera picture', e && e.message); } this.next = t + 1; }
   }
+  /** Colour as long as there is light. When the brightest colour picture stays too dark, the filter clicks away, the lamps come on and the picture turns black and white, until there is light again. */
+  dusk(v, m) {
+    const d = v.d, t = real(), l = m / Math.max(0.05, v.gain), N = this.night; v.light = v.light === undefined ? l : v.light + (l - v.light) * 0.35; const want = d.s.ir === 2 ? true : d.s.ir === 0 ? false : v.light < (d.dark ? (N ? BRIGHT : DAY) : N ? LIT : NIGHT); if (want === d.dark) { v.turn = 0; return; }
+    const first = d.dark === undefined; if (d.s.ir === 1 && !first) { v.turn ||= t; if (t - v.turn < 0.9) return; } v.turn = 0; v.light = undefined; d.dark = want; if (!first) d.noise('bandpass', 3400, 4, 0.12, 0.012); d.glow();
+  }
+  /** A map under a night sky, or with none at all. */
+  get night() { const F = this.g.scene.fog, c = F && F.color; return !!c && 0.3 * c.r + 0.59 * c.g + 0.11 * c.b < 0.15; }
   /** Look through one camera: into a corner of the canvas before the world itself is drawn there, so no shader has to change. */
   shoot(v, full) {
     const g = this.g, R = g.renderer, cv = R.domElement, pr = R.getPixelRatio(), H = Math.min(cv.height, Math.floor(cv.width * 9 / 16), full ? (g.isMobile ? 288 : 360) : 180) & ~1, W = Math.round(H * 16 / 9) & ~3, d = v.d, C = this.cam, sm = R.shadowMap, keep = [sm.autoUpdate, sm.needsUpdate], vp = R.getViewport(new THREE.Vector4()), sc = R.getScissor(new THREE.Vector4()), st = R.getScissorTest(); if (W < 32) return;
     d.view(C); C.fov = 2 * Math.atan(Math.tan(27 * D) / d.s.z) / D; C.updateProjectionMatrix(); C.updateMatrixWorld(); const k = `${W}x${H}`, S = (this.sets ||= new Map()); let q = S.get(k); if (!q) { q = { fb: new THREE.FramebufferTexture(W, H), rt: new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, stencilBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }), buf: new Uint8Array(W * H * 4) }; q.fb.minFilter = q.fb.magFilter = THREE.LinearFilter; S.set(k, q); if (S.size > 3) { const [o, z] = S.entries().next().value; z.fb.dispose(); z.rt.dispose(); S.delete(o); } }
     try {
       sm.autoUpdate = false; sm.needsUpdate = false; R.setRenderTarget(null); R.setViewport(0, 0, W / pr, H / pr); R.setScissor(0, 0, W / pr, H / pr); R.setScissorTest(true); R.clear(); R.render(g.scene, C); R.copyFramebufferToTexture(q.fb, AT);
-      const U = this.mat.uniforms; U.t.value = q.fb; U.px.value.set(1 / W, 1 / H); U.gain.value = v.gain; U.grey.value = d.s.ir ? 1 : 0; U.lamp.value = d.s.ir ? 1 : 0; U.time.value = this.T % 97; U.br.value = d.s.br / 10; U.ct.value = d.s.ct; R.setScissorTest(false); R.setRenderTarget(q.rt); R.render(this.room, this.flat);
+      const U = this.mat.uniforms; U.t.value = q.fb; U.px.value.set(1 / W, 1 / H); U.gain.value = v.gain; const dark = d.dark ? 1 : 0; U.grey.value = dark; U.lamp.value = dark; U.time.value = this.T % 97; U.br.value = d.s.br / 10; U.ct.value = d.s.ct; R.setScissorTest(false); R.setRenderTarget(q.rt); R.render(this.room, this.flat);
     } finally { R.setRenderTarget(null); R.setViewport(vp); R.setScissor(sc); R.setScissorTest(st); sm.autoUpdate = keep[0]; sm.needsUpdate = keep[1]; }
-    const done = () => { this.reading = false; if (!this.views.has(d) || !d.live) return; const b = q.buf; let s = 0, n = 0; for (let i = 1; i < b.length; i += 388) { s += b[i]; n++; } const m = s / n / 255; v.gain = clamp(v.gain * Math.pow(clamp(0.47 / Math.max(0.02, m), 0.6, 1.7), 0.35), d.s.ir ? 0.75 : 0.8, d.s.ir ? 14 : 3.2); if (!v.cv || v.cv.width !== W) { v.cv = document.createElement('canvas'); v.cv.width = W; v.cv.height = H; } v.cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.buffer, 0, W * H * 4), W, H), 0, 0); v.n = (v.n || 0) + 1; v.t = real(); this.shots = (this.shots || 0) + 1; };
+    const done = () => { this.reading = false; if (!this.views.has(d) || !d.live) return; const b = q.buf; let s = 0, n = 0; for (let i = 1; i < b.length; i += 388) { s += b[i]; n++; } const m = s / n / 255; this.dusk(v, m); const N = d.dark; v.gain = clamp(v.gain * Math.pow(clamp(0.47 / Math.max(0.02, m), 0.6, 1.7), 0.35), N ? 0.75 : 0.8, N ? 14 : 3.2); if (!v.cv || v.cv.width !== W) { v.cv = document.createElement('canvas'); v.cv.width = W; v.cv.height = H; } v.cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.buffer, 0, W * H * 4), W, H), 0, 0); v.n = (v.n || 0) + 1; v.t = real(); this.shots = (this.shots || 0) + 1; };
     this.reading = true; if (R.readRenderTargetPixelsAsync) R.readRenderTargetPixelsAsync(q.rt, 0, 0, W, H, q.buf).then(done, () => { this.reading = false; }); else { R.readRenderTargetPixels(q.rt, 0, 0, W, H, q.buf); done(); }
   }
 
