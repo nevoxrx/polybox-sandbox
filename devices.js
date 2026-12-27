@@ -249,11 +249,30 @@ export class ScreenDevice extends Device {
   }
   update(dt) {
     if (!this.on) return; if (this.lid && this.lid.shut) { this.scr.power(false); this.warm = 0; return; } this.warm = Math.min(1, this.warm + dt * (this.piece === 'tube' ? 0.8 : 1.6)); this.fr -= dt; const far = this.sys.eye.distanceTo(this.pos); if (this.fr > 0 || far > 26) return; this.fr = 1 / (this.fps * (far > 9 ? 0.4 : 1));
-    this.scr.power(true, (this.dim ? 0.16 : 1.05) * (this.warm < 0.15 ? 0 : this.warm)); this.paint(this.scr.ctx, this.scr.W, this.scr.H, this.t); this.scr.present(this.lost.has('polarizer') && this.piece === 'lcd');
+    this.scr.power(true, (this.dim ? 0.16 : 1.05) * (this.warm < 0.15 ? 0 : this.warm)); const D = this.g.desk; if (D && D.dev === this && D.cover && !this.os12()) return; if (this.paint(this.scr.ctx, this.scr.W, this.scr.H, this.t) === false) return; this.scr.present(this.lost.has('polarizer') && this.piece === 'lcd');
   }
   paint() {}
+  /** Where the picture is, in the prop's own frame: middle, right, up, out of the glass, width and height. Worked out from the way the picture is laid over the panel. */
+  panel() {
+    const t = performance.now(); if (this.pnl && t - this.pnl.at < 400) return this.pnl; const S = new Float64Array(20), p = V(), n = this.lid && this.lid.shut ? null : this.nFront, a = V(), b = V(), c = V(); let N = 0; for (const m of this.meshes(this.piece)) {
+      const g = m.geometry, P = g.attributes.position, U = g.attributes.uv, I = g.index, k = I ? I.count : P.count; if (!U) continue; m.updateMatrix(); for (let i = 0; i + 2 < k; i += 3) { const e = [0, 1, 2].map((j) => (I ? I.getX(i + j) : i + j)); a.fromBufferAttribute(P, e[0]); b.fromBufferAttribute(P, e[1]).sub(a); c.fromBufferAttribute(P, e[2]).sub(a); b.cross(c); const A = b.length(); if (A < 1e-10 || (n ? b.dot(this.scr.fr ? this.scr.fr.value : n) / A < 0.6 : b.z / A < 0.3)) continue; for (const j of e) { p.fromBufferAttribute(P, j).applyMatrix4(m.matrix); const u = U.getX(j), v = U.getY(j); N += A; const w = [1, u, v]; for (let x = 0; x < 3; x++) { for (let y = 0; y < 3; y++) S[x * 3 + y] += A * w[x] * w[y]; S[9 + x] += A * w[x] * p.x; S[12 + x] += A * w[x] * p.y; S[15 + x] += A * w[x] * p.z; } } }
+    }
+    if (!N) return this.pnl || null; const M = new THREE.Matrix3().set(S[0], S[1], S[2], S[3], S[4], S[5], S[6], S[7], S[8]); if (Math.abs(M.determinant()) < 1e-30) return this.pnl || null; M.invert(); const R = [9, 12, 15].map((o) => V(S[o], S[o + 1], S[o + 2]).applyMatrix3(M)), O = V(R[0].x, R[1].x, R[2].x), X = V(R[0].y, R[1].y, R[2].y), Y = V(R[0].z, R[1].z, R[2].z), w = X.length(), h = Y.length(); if (!(w > 0.02 && h > 0.02)) return this.pnl || null;
+    return this.pnl = { at: t, c: O.addScaledVector(X, 0.5).addScaledVector(Y, 0.5), x: X.divideScalar(w), y: Y.divideScalar(h), n: V().crossVectors(X, Y).normalize(), w, h };
+  }
+  /** A place on the prop as a place on the picture: 0, 0 is its top left corner. */
+  onPanel(l) { const P = this.panel(); if (!P || !l) return null; _a.copy(l).sub(P.c); return Math.abs(_a.dot(P.n)) > 0.05 ? null : [_a.dot(P.x) / P.w + 0.5, 0.5 - _a.dot(P.y) / P.h]; }
+  looksAt(l) { const q = this.onPanel(l); return !!q && q[0] > -0.02 && q[0] < 1.02 && q[1] > -0.03 && q[1] < 1.03; }
+  /** The same picture again, as sharp as wanted. */
+  glass(g, w, h) { const W = this.scr.W / (this.g.isMobile ? 0.75 : 1), H = this.scr.H / (this.g.isMobile ? 0.75 : 1); g.save(); g.setTransform(w / W, 0, 0, h / H, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); this.paint(g, W, H, this.t); g.restore(); }
+  /** The new desktop on this screen, if that is what it shows. */
+  os12() { return null; }
+  /** Put it on the panel. False when nothing on it has changed. */
+  show12(os, g, W, H) { const D = this.g.desk; if (D && D.dev && D.os === os && D.drew) { if (this.saw === 'd' + D.drew) return false; this.saw = 'd' + D.drew; g.drawImage(D.cv, 0, 0, W, H); return true; } if (!os.busy && this.saw === os.pic) return false; if (os.busy) os.pic = (os.pic || 0) + 1; os.paint(g, W, H); this.saw = os.pic; return true; }
   dispose() { super.dispose(); this.scr.dispose(); }
 }
+/** The desktop of one machine, made the first time it is needed. */
+const OS = (d) => d._os || (d.g.makeOS ? (d._os = d.g.makeOS(d)) : null);
 
 class TV extends ScreenDevice {
   constructor(s, p, crt) { super(s, p, crt ? { piece: 'tube', key: 'crt_glass', res: [360, 300], fps: 15 } : { res: [640, 372], fps: 12 }); this.kind = 'tv'; this.ch = Math.floor(Math.random() * 4); this.vital = ['mainboard', 'powerboard', 'chassis', 'tube']; this.osd = 0; this.crt = crt; }
@@ -272,41 +291,58 @@ class TV extends ScreenDevice {
 }
 /** The office monitor: its own power and input buttons, and a desktop behind the glass. */
 export class Monitor extends ScreenDevice {
-  constructor(s, p, res = [640, 512]) { super(s, p, { res, fps: 11 }); this.kind = 'monitor'; this.host = null; this.vital = ['mainboard', 'powerboard']; this.xp = new XP(); this.src = 0; }
-  spot(l) { return l && l.z > 0.015 && l.y < -0.030 && l.y > -0.062 ? (l.x > 0.168 ? 'power' : l.x > 0.112 && l.x < 0.142 ? 'input' : '') : ''; }
+  constructor(s, p, res = null) { const m = p.meta, smart = !res && NEW.has(p.kind) && Array.isArray(m.screen); super(s, p, { res: res || (smart ? [Math.round(576 * m.screen[0] / m.screen[1]), 576] : [640, 512]), fps: smart ? 14 : 11 }); this.kind = 'monitor'; this.host = null; this.vital = ['mainboard', 'powerboard']; this.smart = smart; this.xp = smart ? null : new XP(); this.src = 0; }
+  /** The gaming screens show the new desktop: that of the PC beside them, or their own when there is none. An old screen at a new PC shows it as well. */
+  os12() { return this.on && !this.src && !(this.noSig > 0) && this.sys.list.includes(this) ? this.o12 || null : null; }
+  /** The tower next to it, running or not. */
+  tower() { return this.host || this.near('pc', 4); }
+  spot(l) { return this.smart ? '' : l && l.z > 0.015 && l.y < -0.030 && l.y > -0.062 ? (l.x > 0.168 ? 'power' : l.x > 0.112 && l.x < 0.142 ? 'input' : '') : ''; }
   /** The computer it shows: one on the end of a cable, else the nearest. Once shown, it stays the source. */
   findHost() { for (const w of this.sys.wires) { const o = w.a.dev === this ? w.b.dev : w.b.dev === this ? w.a.dev : null; if (o && o.kind === 'pc') return o; } if (this.host && this.sys.list.includes(this.host) && (this.host.dead || this.host.pos.distanceTo(this.pos) < 5)) return this.host; const n = this.near('pc', 4); return n && n.on ? n : null; }
   box360() { const x = this.console(3); return x && x.on ? x : null; }
   /** Show what a machine sends: its cable was plugged in, or it was switched on. */
   feed(d) { if (this.dead) return; if (!this.on) this.toggle(true); this.noSig = 0; this.src = CONSOLES.has(d.kind) ? 1 : 0; this.off0 = null; if (!this.src) this.host = d; }
-  label(l) { if (this.dead) return null; if (!this.on) return 'Turn on'; const b = this.spot(l); if (b === 'power') return 'Turn off'; const x = this.box360(); if (b === 'input' && x) return 'Change input'; if (this.src) return 'Back to desktop'; if (x && this.off0 !== x) return 'Show ' + x.prop.meta.name; return this.xp.ready ? ['Start menu', 'My Computer', 'Notepad', 'Paint', 'Minesweeper', 'Media Player', 'Close'][this.xp.app] : 'Skip'; }
-  use(l) { if (!this.on) return this.toggle(true); const b = this.spot(l); this.noise('bandpass', 3200, 3, 0.18, 0.015); if (b === 'power') return this.toggle(false); const x = this.box360(); if (b === 'input' && x) { this.src = this.src ? 0 : 1; this.off0 = this.src ? null : x; return; } if (this.src) { this.src = 0; this.off0 = x; return; } if (x && this.off0 !== x) { this.src = 1; return; } this.xp.next(); }
-  onToggle(v) { super.onToggle(v); if (v) { this.xp.reset(); this.src = this.linked(CONSOLES) || (this.box360() && !this.near('pc', 4)) ? 1 : 0; this.off0 = null; this.noSig = 0; this.ding = !!this.src; } }
+  label(l) { if (this.dead) return null; if (!this.on) return 'Turn on'; const b = this.spot(l); if (b === 'power') return 'Turn off'; const x = this.box360(); if (b === 'input' && x) return 'Change input'; if (this.src) return 'Back to desktop'; if (x && this.off0 !== x) return 'Show ' + x.prop.meta.name; if (this.smart && !this.looksAt(l)) return 'Turn off'; if (this.os12()) return 'Use computer'; if (this.smart) return this.tower() ? 'Turn on the PC' : 'Turn off'; return this.xp.ready ? ['Start menu', 'My Computer', 'Notepad', 'Paint', 'Minesweeper', 'Media Player', 'Close'][this.xp.app] : 'Skip'; }
+  use(l) { if (!this.on) return this.toggle(true); const b = this.spot(l); this.noise('bandpass', 3200, 3, 0.18, 0.015); if (b === 'power') return this.toggle(false); const x = this.box360(); if (b === 'input' && x) { this.src = this.src ? 0 : 1; this.off0 = this.src ? null : x; return; } if (this.src) { this.src = 0; this.off0 = x; return; } if (x && this.off0 !== x) { this.src = 1; return; } if (this.smart) { if (l && this.looksAt(l)) { if (this.os12()) return; const pc = this.tower(); if (pc && !pc.dead) { pc.toggle(true); return; } } return this.toggle(false); } if (this.os12()) return; this.xp.next(); }
+  /** Whether pressing use here means sitting down at the computer. */
+  sit(l) { const x = this.box360(); return this.on && !!this.os12() && !this.spot(l) && !(x && this.off0 !== x) && this.looksAt(l); }
+  onToggle(v) { super.onToggle(v); this.saw = null; if (this._os) this._os.reset(); if (v) { if (this.xp) this.xp.reset(); this.src = this.linked(CONSOLES) || (this.box360() && !this.near('pc', 4)) ? 1 : 0; this.off0 = null; this.noSig = 0; this.ding = !!this.src; } }
   update(dt) {
     if (this.on) {
       const h = this.host = this.findHost(), gone = this.src ? !this.box360() && !!this.linked(CONSOLES) : !!h && (h.dead || (this.had === h && !h.on)); if (h && h.on) this.had = h; this.noSig = gone ? (this.noSig || 0) + dt : 0;
       // no picture any more: a box saying so, then it goes dark by itself
       if (this.noSig > 4.5) { this.noSig = 0; this.toggle(false); }
     }
-    if (this.on) { this.xp.update(dt); if (!this.ding && this.xp.t > 4.7) { this.ding = true; if (!this.src) [[622, 0], [311, 0.18], [466, 0.36], [831, 0.60], [622, 0.95]].forEach(([f, d]) => { this.sound('sine', f, f, 0.08, 0.7, d); this.sound('triangle', f * 0.5, f * 0.5, 0.05, 0.9, d); }); } } super.update(dt); }
+    if (this.on) { const pc = this.tower(); this.o12 = pc ? (pc.on && pc.win) || null : this.smart ? OS(this) : null; if (this._os && this.o12 === this._os) this._os.update(dt); }
+    if (this.on && this.xp) { this.xp.update(dt); if (this.o12) this.ding = true; if (!this.ding && this.xp.t > 4.7) { this.ding = true; if (!this.src) [[622, 0], [311, 0.18], [466, 0.36], [831, 0.60], [622, 0.95]].forEach(([f, d]) => { this.sound('sine', f, f, 0.08, 0.7, d); this.sound('triangle', f * 0.5, f * 0.5, 0.05, 0.9, d); }); } } super.update(dt); }
   lost0(g, W, H, t) { g.fillStyle = '#04060a'; g.fillRect(0, 0, W, H); const bx = W * (0.5 + 0.2 * Math.sin(t * 0.7)), by = H * (0.5 + 0.2 * Math.sin(t * 0.9)); g.fillStyle = '#c9ced6'; g.fillRect(bx - W * 0.19, by - H * 0.10, W * 0.38, H * 0.2); g.fillStyle = '#16305e'; g.fillRect(bx - W * 0.185, by - H * 0.093, W * 0.37, H * 0.186); txt(g, 'No Input Signal', bx, by - H * 0.025, H * 0.05, '#fff', 'center'); txt(g, 'Entering power save mode', bx, by + H * 0.042, H * 0.034, '#b8cbe8', 'center', 'normal'); }
-  paint(g, W, H, t) { if (this.noSig > 0) return this.lost0(g, W, H, t); const pc = this.host || this.near('pc', 4), x = this.src ? this.box360() : null; if (this.src && !x) { if (this.linked(CONSOLES)) return this.lost0(g, W, H, t); this.src = 0; } if (x) x.paint(g, W, H); else if (pc && pc.on && (pc.boot < 2.2 || pc.playing)) pc.paint(g, W, H); else if (this.xp) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.save(); g.translate(W * 0.014, H * 0.019); g.scale(0.972, 0.962); this.xp.paint(g, W, H); if (pc && pc.on && pc.over) pc.over(g, W, H, this.xp); g.restore(); } else { g.fillStyle = '#05070a'; g.fillRect(0, 0, W, H); const bx = W * (0.5 + 0.28 * Math.sin(t * 0.8)), by = H * (0.5 + 0.28 * Math.sin(t * 1.1)); g.fillStyle = '#17335c'; g.fillRect(bx - W * 0.17, by - H * 0.1, W * 0.34, H * 0.2); txt(g, 'NO SIGNAL', bx, by - H * 0.025, H * 0.055, '#fff', 'center'); txt(g, 'turn on a PC nearby', bx, by + H * 0.045, H * 0.036, '#9fc0ea', 'center', 'normal'); } }
+  paint(g, W, H, t) { if (this.noSig > 0) { this.saw = null; return this.lost0(g, W, H, t); } const os = this.os12(); if (os) return this.show12(os, g, W, H); this.saw = null; const pc = this.host || this.near('pc', 4), x = this.src ? this.box360() : null; if (this.src && !x) { if (this.linked(CONSOLES)) return this.lost0(g, W, H, t); this.src = 0; } if (x) x.paint(g, W, H); else if (pc && pc.on && !pc.win && (pc.boot < 2.2 || pc.playing)) pc.paint(g, W, H); else if (this.xp) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.save(); g.translate(W * 0.014, H * 0.019); g.scale(0.972, 0.962); this.xp.paint(g, W, H); if (pc && pc.on && pc.over) pc.over(g, W, H, this.xp); g.restore(); } else { g.fillStyle = '#05070a'; g.fillRect(0, 0, W, H); const bx = W * (0.5 + 0.28 * Math.sin(t * 0.8)), by = H * (0.5 + 0.28 * Math.sin(t * 1.1)); g.fillStyle = '#17335c'; g.fillRect(bx - W * 0.17, by - H * 0.1, W * 0.34, H * 0.2); txt(g, 'NO SIGNAL', bx, by - H * 0.025, H * 0.055, '#fff', 'center'); txt(g, 'turn on the PC', bx, by + H * 0.045, H * 0.036, '#9fc0ea', 'center', 'normal'); } }
 }
 class PC extends Device {
   constructor(s, p) { super(s, p); this.kind = 'pc'; this.vital = ['mainboard', 'psu', 'cooler']; this.leds = [0, 1, 2].map((i) => this.led('fan' + i, ['#4ac8ff', '#a35cff', '#ff4ad8'][i])); this.pl = this.led('power', '#8ad8ff'); this.spin = 0; this.ang = 0; this.game = new Runner(); this.typed = ''; }
-  onToggle(v) { this.boot = 0; this.pl.emissiveIntensity = v ? 1.4 : 0; if (v) this.sound('sine', 880, 880, 0.12, 0.09, 0.25); }
+  onToggle(v) { this.boot = 0; this.pl.emissiveIntensity = v ? 1.4 : 0; if (this._os) this._os.reset(); if (v) this.sound('sine', 880, 880, 0.12, 0.09, 0.25); }
+  /** Its desktop. */
+  get win() { return OS(this); }
+  /** Whoever hits a running computer gets a blue screen out of it. */
+  bump(E) { if (this.on && !this.dead && this._os && E > 45) this._os.bang(E > 400 ? 'HAMMER_IS_NOT_A_DRIVER' : 'PLAYER_HIT_COMPUTER'); }
+  onKnock(E) { super.onKnock(E); if (E > 150) this.bump(E); }
+  onHit(p, W, c) { const r = super.onHit(p, W, c); this.bump(W.E); return r; }
   update(dt) {
-    this.boot = (this.boot || 0) + dt; this.spin += ((this.on ? 26 : 0) - this.spin) * Math.min(1, dt * 1.4); this.ang += this.spin * dt; if (this.spin > 0.1) for (let i = 0; i < 3; i++) if (!this.lost.has('fan' + i)) this.turn('fan' + i, [0, 0.125 - i * 0.130, 0.2120], _z, this.ang * (1 + i * 0.03));
+    if (this.on && this._os) this._os.update(dt); this.boot = (this.boot || 0) + dt; this.spin += ((this.on ? 26 : 0) - this.spin) * Math.min(1, dt * 1.4); this.ang += this.spin * dt; if (this.spin > 0.1) for (let i = 0; i < 3; i++) if (!this.lost.has('fan' + i)) this.turn('fan' + i, [0, 0.125 - i * 0.130, 0.2120], _z, this.ang * (1 + i * 0.03));
     this.leds.forEach((m, i) => { m.emissiveIntensity = this.on ? 1.1 + 0.4 * Math.sin(this.t * 2 + i * 2) : 0; m.emissive.setHSL((this.t * 0.04 + i * 0.12) % 1, 0.9, 0.55); }); this.sys.hum(this, this.on, 118, 0.018); if (this.on && this.playing) this.game.update(dt);
   }
   use() { this.toggle(); }
   paint(g, W, H) { if (this.boot < 2.2) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); txt(g, 'VISTRO BIOS 2.11', W * 0.05, H * 0.1, H * 0.05, '#ddd', 'left', 'normal'); ['Memory test ... OK', 'Fans ... OK', 'Drive 0 ... OK', 'Starting desktop'].forEach((l, i) => { if (this.boot > 0.3 + i * 0.45) txt(g, l, W * 0.05, H * (0.2 + i * 0.07), H * 0.045, '#9ad89a', 'left', 'normal'); }); } else if (this.playing) this.game.draw(g, W, H); else desktop(g, W, H, this.t, this); }
 }
 class Laptop extends ScreenDevice {
-  constructor(s, p) { super(s, p, { res: [512, 320], fps: 9 }); this.kind = 'laptop'; this.vital = ['mainboard', 'battery']; this.lid = new Lid(this, ['lid', 'polarizer', 'lcd', 'diffuser']); }
-  label(l) { return this.lid.label(l) || super.label(); }
-  use(l) { if (this.lid.use(l)) return; super.use(); }
-  paint(g, W, H, t) { desktop(g, W, H, t, this); }
+  constructor(s, p) { super(s, p, { res: [768, 480], fps: 12 }); this.kind = 'laptop'; this.vital = ['mainboard', 'battery']; this.lid = new Lid(this, ['lid', 'polarizer', 'lcd', 'diffuser']); }
+  label(l) { return this.lid.label(l) || (this.sit(l) ? 'Use computer' : super.label()); }
+  use(l) { if (this.lid.use(l)) return; if (this.on && this.looksAt(l)) return; super.use(); }
+  sit(l) { return this.on && !this.lid.shut && !this.lid.label(l) && this.looksAt(l); }
+  os12() { return this.on && !this.lid.shut ? OS(this) : null; }
+  onToggle(v) { super.onToggle(v); this.saw = null; if (this._os) this._os.reset(); }
+  update(dt) { if (this.on && this._os) this._os.update(dt); super.update(dt); }
+  paint(g, W, H, t) { const os = this.os12(); if (os) return this.show12(os, g, W, H); this.saw = null; desktop(g, W, H, t, this); }
 }
 class Xbox extends Device {
   constructor(s, p) { super(s, p); this.kind = 'xbox'; this.vital = ['mainboard', 'heatsink']; this.ring = this.led('ring', '#46e800', 'x_led'); this.sel = 0; this.game = new Runner(); this.drive = p.meta.disc ? new Drive(this, p.meta.disc) : null; this.disc = null; this.app = null; }
@@ -403,7 +439,7 @@ class Generator extends Device {
 class Keyboard extends Device {
   constructor(s, p) { super(s, p); this.kind = 'keyboard'; }
   label() { return 'Type'; }
-  use() { const L = ['hello world', 'why is the sofa flying', 'weld EVERYTHING', 'brb washing machine is walking', 'all work and no play', 'rm crates']; const pc = this.near('pc', 4), mo = this.near('monitor', 3), mac = this.near('mac', 2.5), s = pick(L); if (mac && mac.on && (!mo || mac.pos.distanceTo(this.pos) < mo.pos.distanceTo(this.pos))) mac.os.type(s); else if (mo && mo.on && mo.xp && !mo.src && !(pc && pc.on && pc.playing)) mo.xp.type((mo.xp.typed ? mo.xp.typed + '\n' : '') + s); for (let i = 0; i < 9; i++) if (this.g.audio.ready) this.g.audio.noiseHit(this.pos, 'bandpass', rand(2200, 3400), 2, 0.2, 0.018, { delay: i * 0.07 + rand(0, 0.03) }); if (pc && pc.on) { if (pc.playing) pc.game.press(); else pc.typed = (pc.typed ? pc.typed + '\n' : '') + s; } }
+  use() { const L = ['hello world', 'why is the sofa flying', 'weld EVERYTHING', 'brb washing machine is walking', 'all work and no play', 'rm crates']; const pc = this.near('pc', 4), mo = this.near('monitor', 3), mac = this.near('mac', 2.5), s = pick(L), W = (mo && mo.os12()) || (pc && pc.on && pc._os) || null; if (W) W.typed(s); if (mac && mac.on && (!mo || mac.pos.distanceTo(this.pos) < mo.pos.distanceTo(this.pos))) mac.os.type(s); else if (mo && mo.on && mo.xp && !mo.src && !(pc && pc.on && pc.playing)) mo.xp.type((mo.xp.typed ? mo.xp.typed + '\n' : '') + s); for (let i = 0; i < 9; i++) if (this.g.audio.ready) this.g.audio.noiseHit(this.pos, 'bandpass', rand(2200, 3400), 2, 0.2, 0.018, { delay: i * 0.07 + rand(0, 0.03) }); if (pc && pc.on) { if (pc.playing) pc.game.press(); else pc.typed = (pc.typed ? pc.typed + '\n' : '') + s; } }
   signal() {}
 }
 class Clock extends Device {
@@ -588,6 +624,8 @@ class Found extends Device {
     if (m.noise && m.noise !== 'none') this.sys.hum(this, this.on && !this.dead, m.noise === 'motor' ? 118 : m.noise === 'fan' ? 74 : 100, (m.noise === 'motor' ? 0.09 : m.noise === 'fan' ? 0.06 : 0.025) * this.w, m.noise === 'motor' ? 'sawtooth' : 'sine');
   }
 }
+/** Screens that come with the new desktop. */
+const NEW = new Set(['monitor_wide', 'monitor_curved']);
 export const KINDS = {
   found: (s, p) => new Found(s, p),
   e_recorder: (s, p) => new Recorder(s, p), e_reader: (s, p) => new Reader(s, p),
@@ -640,9 +678,9 @@ export class DeviceSystem {
     const s = g.sheets && g.sheets.pick(o, d, Math.min(2.4, c.hit ? c.toi + 0.03 : 2.4)); if (s) return { sheet: s, text: s.sheet.pins.size ? 'Unpin' : s.sheet.kind === 'paper' ? 'Take paper' : 'Rip' };
     const who = g.friends && g.friends.look(c); if (who) return who; const here = g.map.look && g.map.look(o, d, c); if (here) return here; const ride = g.ride && g.ride.look(c); if (ride) return ride;
     if (!c.hit || !c.info || c.info.type !== 'prop') return null; let p = c.info.prop, part = null, dev = p.dev; if (!dev && p.devPart) { dev = p.devPart; part = p.devRole || 'kid'; } if (!dev) return null;
-    const l = c.point.clone().sub(dev.pos).applyQuaternion(_q.copy(dev.prop.group.quaternion).invert()); const text = dev.label(l, part); return text ? { dev, l, part, text } : null;
+    const l = c.point.clone().sub(dev.pos).applyQuaternion(_q.copy(dev.prop.group.quaternion).invert()); const text = dev.label(l, part); return text ? { dev, l, part, text, ...(dev.sit && !part && g.desk && dev.sit(l) ? { act: () => g.desk.open(dev) } : {}) } : null;
   }
-  use() { const a = this.aim = this.look(); if (!a) return false; if (a.act) a.act(); else if (a.npc) this.game.friends.use(a); else if (a.ride) this.game.ride.use(a.ride); else if (a.hand) this.game.sheets.tearHeld(); else if (a.sheet) { const s = a.sheet; if (!this.game.sheets.unpin(s.sheet)) { if (s.sheet.kind === 'paper') this.game.sheets.take(s); else s.sheet.ripThrough(s.node); } } else { a.dev.use(a.l, a.part); this.game.net.used(a); } this.k = 0; return true; }
+  use() { const a = this.aim = this.look(); if (!a) return false; if (a.act) a.act(); else if (a.npc) this.game.friends.use(a); else if (a.ride) this.game.ride.use(a.ride); else if (a.hand) this.game.sheets.tearHeld(); else if (a.sheet) { const s = a.sheet; if (!this.game.sheets.unpin(s.sheet)) { if (s.sheet.kind === 'paper') this.game.sheets.take(s); else s.sheet.ripThrough(s.node); } } else { a.dev.use(a.l, a.part); if (a.dev.echo !== false) this.game.net.used(a); } this.k = 0; return true; }
   update(dt) {
     this.game.camera.getWorldPosition(this.eye);
     for (const d of this.list) { d.inp = 0; } for (const w of this.wires) if (w.av) { if (w.a.dev.on && !w.was && !w.b.dev.dead) w.b.dev.feed(w.a.dev); w.was = w.a.dev.on; } else if (w.a.dev.out > 0) w.b.dev.inp = 1;

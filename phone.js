@@ -3,7 +3,7 @@
 // the whole sheet shrinks together, so nothing can slide over anything else.
 const T = 'env(safe-area-inset-top)', L = 'env(safe-area-inset-left)', R = 'env(safe-area-inset-right)', B = 'env(safe-area-inset-bottom)';
 const at = (sel, o) => `body.mobile ${sel}{${Object.entries(o).map(([k, v]) => k === 'w' ? `width:${v}px;` : k === 'h' ? `height:${v}px;` : k === 's' ? `width:${v}px;height:${v}px;` : k === 't' ? `top:calc(${v}px + ${T});bottom:auto;` : k === 'b' ? `bottom:calc(${v}px + ${B});top:auto;` : k === 'r' ? `right:calc(${v}px + ${R});left:auto;` : k === 'l' ? `left:calc(${v}px + ${L});right:auto;` : `${k}:${v};`).join('')}}`;
-const Z = ['#touch > .tbtn', '#bossbar', '#actrow > .tbtn', '#carpad .cpb', '#cp-wheel', '#ap-stick', '#ap-thr', '#ap-top', '#ap-right', '#ah-num', '#ah-sw', '#ah-arm', '#ah-warn', '#photo-in', '#ui-eye', '#cardash', '#health', '#fps', '#slowmo', '#toolinfo', '#vehhud', '#chat', '#zoomer', '#legbar', '#toast'].map((s) => 'body.mobile ' + s).join(',') + ', body.mobile #hud > .weapon-box { zoom: var(--uz, 1); }';
+const Z = ['#touch > .tbtn', '#bossbar', '#actrow > .tbtn', '#carpad .cpb', '#cp-wheel', '#ap-stick', '#ap-thr', '#ap-top', '#ap-right', '#ah-num', '#ah-sw', '#ah-arm', '#ah-warn', '#photo-in', '#ui-eye', '#micbtn', '#cardash', '#health', '#fps', '#slowmo', '#toolinfo', '#vehhud', '#chat', '#zoomer', '#legbar', '#toast'].map((s) => 'body.mobile ' + s).join(',') + ', body.mobile #hud > .weapon-box { zoom: var(--uz, 1); }';
 
 /* both ways up */
 const BOTH = [
@@ -25,6 +25,7 @@ const WIDE = [
   'body.mobile.in-rig #touch > .tbtn:is(.jump,.crouch){width:60px;height:54px}', 'body.mobile.in-rig #touch > .tbtn.jump{right:27px}', 'body.mobile.in-rig #touch > .tbtn.ads{right:108px;bottom:112px}', 'body.mobile.in-rig #touch > .tbtn.mode{bottom:84px;right:170px}',
   'body.mobile #actrow{max-width:calc(100vw - 452px * var(--uz))}',
   at('#touch:not(.menu-open) > .tbtn.spawn', { left: '50%', top: `calc(8px + ${T})` }), at('#photo-in', { left: 'calc(50% + 62px)', top: `calc(8px + ${T})` }), at('#ui-eye', { left: 'calc(50% + 112px)', top: `calc(8px + ${T})` }), at('#touch > .tbtn.people', { left: 'calc(50% - 112px)', top: `calc(8px + ${T})`, w: 42, h: 42 }), at('#bossbar', { left: '50%', t: 58, width: 'calc(var(--dw) * .31)' }),
+  'body.mobile.playing #micbtn{left:calc(50% - 162px);top:calc(8px + env(safe-area-inset-top))}',
   at('#fps', { l: 14, t: 8 }), at('#health', { l: 14, t: 28 }), at('#slowmo', { l: 86, t: 6, transform: 'none' }),
   at('#toolinfo', { left: '50%', right: 'auto', top: `calc(54px + ${T})`, bottom: 'auto', transform: 'translateX(-50%)', 'max-width': 'calc(var(--dw) * .32)', 'text-align': 'center' }),
   at('#chat', { l: 40, t: 58, width: 'calc(var(--dw) * .28)' }), 'body.mobile{--logh:calc(var(--dh) - 240px)}',
@@ -52,6 +53,7 @@ const TALL = [
   'body.mobile.in-rig #touch > .tbtn:is(.jump,.crouch){width:60px;height:54px}', 'body.mobile.in-rig #touch > .tbtn.fire{bottom:98px}', 'body.mobile.in-rig #touch > .tbtn.crouch{bottom:16px}', 'body.mobile.in-rig #touch > .tbtn.jump{bottom:30px;right:28px}',
   `body.mobile #zoomer{top:37%;height:22%} body.mobile #actrow{left:calc(38px * var(--uz));transform:none;justify-content:flex-start;flex-wrap:wrap-reverse;bottom:calc(178px * var(--uz) + ${B});max-width:calc(100vw - 214px * var(--uz))}`,
   at('#touch:not(.menu-open) > .tbtn.spawn', { l: 14, t: 66, transform: 'none' }), at('#photo-in', { l: 126, t: 66 }), at('#ui-eye', { l: 176, t: 66 }), at('#touch > .tbtn.people', { l: 226, t: 66, w: 42, h: 42 }), at('#bossbar', { l: 14, t: 114, transform: 'none', width: 'calc(var(--dw) - 156px)' }), 'body.mobile.boss #chat{top:158px}',
+  'body.mobile.playing #micbtn{left:calc(44px + env(safe-area-inset-left));top:calc(284px + env(safe-area-inset-top))}',
   at('#fps', { l: 14, t: 8 }), at('#health', { l: 14, t: 28 }), at('#slowmo', { l: 14, t: 108, transform: 'none' }),
   at('#toolinfo', { left: 'auto', r: 14, t: 230, 'max-width': 'calc(var(--dw) * .44)', 'text-align': 'right' }),
   at('#chat', { l: 40, t: 138, width: 'calc(var(--dw) * .46)' }), 'body.mobile{--logh:92px}',

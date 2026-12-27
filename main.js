@@ -65,6 +65,11 @@ import { phoneLayout } from './phone.js';
 import { Net } from './net.js';
 import { Rp } from './rp.js';
 import { Lobby } from './lobby.js';
+import { VoiceChat } from './voicechat.js';
+import { Cams } from './ipcam.js';
+import { Disk, Board } from './winapps.js';
+import { PCs, addSetup, isSetup } from './pcs.js';
+import { Desk } from './desk.js';
 import { Perf, lightShadows, glow } from './perf.js';
 
 const $ = (id) => document.getElementById(id);
@@ -183,6 +188,7 @@ class AudioEngine {
     out.connect(this.master);
     if (reverb > 0) { const r = ac.createGain(); r.gain.value = reverb; out.connect(r); r.connect(this.revIn); }
     if (echo > 0) { const e = ac.createGain(); e.gain.value = echo; out.connect(e); e.connect(this.echoIn); }
+    if (pos && this.ears) this.ears(g, pos);
     return g;
   }
   updateListener(cam) {
@@ -349,7 +355,7 @@ function makeEnvMap(renderer) {
 /* ------------------------------------------------------------------------------------------ */
 
 function loadSettings() {
-  const d = { fov: 90, slowmo: 1, sens: 1.0, wind: 1, crowd: 3, gore: 2, playerModel: 'kodii', npcWander: true, npcFlee: true, playerDamage: true, npcReturnFire: true, crosshair: true, voices: true, rev: 2, volume: 1, destruction: true, physColor: '#4ac8ff', tool: 'spawner', spawnKind: 'crate', tools: {} };
+  const d = { fov: 90, slowmo: 1, sens: 1.0, wind: 1, crowd: 3, gore: 2, playerModel: 'kodii', npcWander: true, npcFlee: true, playerDamage: true, npcReturnFire: true, crosshair: true, voices: true, rev: 2, volume: 1, destruction: true, physColor: '#4ac8ff', tool: 'spawner', spawnKind: 'crate', voiceVol: 1.3, micGain: 1.2, voiceNear: false, micClean: true, tools: {} };
   try {
     const s = JSON.parse(localStorage.getItem('devsandbox.settings') || '{}');
     // settings saved before Kodii became the main character get the new default model
@@ -362,7 +368,7 @@ function saveSettings(s) {
   try {
     localStorage.setItem('devsandbox.settings', JSON.stringify({
       fov: s.fov, sens: s.sens, wind: s.wind, playerModel: s.playerModel, npcWander: s.npcWander, npcFlee: s.npcFlee, playerDamage: s.playerDamage, npcReturnFire: s.npcReturnFire, crosshair: s.crosshair, voices: s.voices, crowd: s.crowd, gore: s.gore, quality: s.quality, fps: s.fps, rev: 2,
-      physColor: s.physColor, tool: s.tool, spawnKind: s.spawnKind, tools: s.tools, volume: s.volume, destruction: s.destruction,
+      physColor: s.physColor, tool: s.tool, spawnKind: s.spawnKind, tools: s.tools, volume: s.volume, destruction: s.destruction, voiceVol: s.voiceVol, micGain: s.micGain, voiceNear: s.voiceNear, micClean: s.micClean,
     }));
   } catch (e) { /* storage unavailable */ }
 }
@@ -373,8 +379,8 @@ async function boot() {
   const rapierReady = RAPIER.init();
   await assetsReady;
   const intro = splash(QUICK);
-  await loadMoreAssets('./assetsdata2.js', (f) => setLoad(0.08 + f * 0.02, 'Loading machines and hand tools')); await loadMoreAssets('./assetsdata5.js'); await loadMoreAssets('./assetsdata6.js');
-  addParts(); addPaper(); addArt(); await addArtIcons();
+  await loadMoreAssets('./assetsdata2.js', (f) => setLoad(0.08 + f * 0.02, 'Loading machines and hand tools')); await loadMoreAssets('./assetsdata5.js'); await loadMoreAssets('./assetsdata6.js'); await loadMoreAssets('./assetsdata10.js');
+  addParts(); addPaper(); addArt(); await addArtIcons(); await addSetup();
   setLoad(0.08, 'Loading Blender gun models');
   const npcReady = loadNPCParts();
   await loadGunAssets((f) => setLoad(0.08 + f * 0.07, 'Loading Blender gun models'));
@@ -643,7 +649,7 @@ async function boot() {
   game.friends.onSaved = () => { forgetCatalogue(); if (menu && menu.tab === 'npcs') menu.renderLeft(); };
   // while something is typed the keys belong to the text field, and the mouse is free
   game.onChat = (on) => { keys.clear(); input.fire = input.ads = false; touch.fire = false; if (on) { if (document.pointerLockElement) document.exitPointerLock(); } else if (mode === 'play') requestLock(); };
-  game.saveSettings = () => saveSettings(settings);
+  game.saveSettings = game.keepSettings = () => saveSettings(settings);
   game.devices.start();
 
   let mode = 'start', mainPanel = null, photo = null;
@@ -718,6 +724,7 @@ async function boot() {
     if (spawnLbl) spawnLbl.textContent = m === 'menu' ? 'CLOSE' : 'SPAWN';
     if (m === 'menu') { keys.clear(); input.fire = false; input.ads = false; touch.fire = false; menu.open(); if (document.pointerLockElement) document.exitPointerLock(); }
     else { menu?.close(); game.finder?.close(); }
+    if (m === 'desk') { keys.clear(); for (const k of ['fire', 'firePressed', 'ads', 'adsPressed', 'reload', 'rotate', 'snap', 'jump', 'modeToggle', 'inspect', 'inspectHeld']) input[k] = false; touch.fire = touch.adsToggle = touch.sprint = false; touch.move.x = touch.move.y = 0; touch.hold.clear(); pad.reset(); game.friends.close(); document.body.classList.remove('scoped'); if (document.pointerLockElement) document.exitPointerLock(); }
     if (m === 'bench') { if (document.pointerLockElement) document.exitPointerLock(); bench.open(); }
     if (m === 'photo') { keys.clear(); for (const k of ['fire', 'firePressed', 'ads', 'adsPressed', 'reload', 'rotate', 'snap', 'jump', 'modeToggle']) input[k] = false; touch.fire = touch.adsToggle = touch.sprint = false; touch.move.x = touch.move.y = 0; touch.hold.clear(); pad.reset(); game.friends.close(); document.body.classList.remove('scoped'); photo.enter(); }
     if (m === 'play') requestLock();
@@ -754,6 +761,7 @@ async function boot() {
     const p = player.position.clone().addScaledVector(fwd, 2.6);
     p.x = clamp(p.x, MAP.minX + 0.8, MAP.maxX - 0.8);
     p.z = clamp(p.z, MAP.minZ + 0.8, MAP.maxZ - 0.8);
+    if (isSetup(kind)) { const s = new THREE.Vector3(p.x, p.y + 0.02, p.z), h = world.castRay(new RAPIER.Ray({ x: p.x, y: p.y + 1.2, z: p.z }, { x: 0, y: -1, z: 0 }), 6, true, undefined, igroups(GROUP.PLAYER, GROUP.STATIC)); if (h) s.y = p.y + 1.2 - (h.timeOfImpact ?? h.toi); game.pcs.setup(s, player.yaw); game.ui.toast(`Spawned ${propName(kind)}`); return; }
     if (isPaper(kind)) { p.y += 0.02; spawnPaper(kind, p, null, player.yaw); game.ui.toast(`Spawned ${propName(kind)}`); return; }
     const prop = game.map.spawnProp(kind, p.x, p.z, player.yaw + (Math.random() - 0.5) * 0.6);
     if (prop) undoStack.push({ type: 'prop', obj: prop });
@@ -816,6 +824,7 @@ async function boot() {
   game.finder = new Finder(game);
   game.net = new Net(game);
   game.rp = new Rp(game);
+  game.voicechat = new VoiceChat(game); game.cams = new Cams(game); game.disk = new Disk(game); game.board = new Board(game); game.pcs = new PCs(game); game.desk = new Desk(game);
   game.openNPCs = () => { setMode('menu'); menu.setTab('npcs'); };
   menu = game.menu = new SpawnMenu(game, {
     onWeapon: (id) => {
@@ -877,6 +886,7 @@ async function boot() {
       return;
     }
     if (mode !== 'play') return;
+    if (e.code === 'KeyO' && !game.friends.open && !(game.vehicles.driving && game.vehicles.driving.isCar)) { if (!e.repeat) game.voicechat.down(); return; }
     if (e.code === 'KeyU' && !e.repeat && !game.friends.open) { hideUI(); return; }
     if (e.code === 'KeyY' && !e.repeat && !game.friends.open && !game.friends.chipL) { e.preventDefault(); game.rp.show(); return; }
     if (e.code === 'KeyK' && !e.repeat && !game.friends.open) { e.preventDefault(); setMode('photo'); return; }
@@ -921,7 +931,7 @@ async function boot() {
   });
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
-    if (e.code === 'KeyE') input.rotate = false; if (e.code === 'KeyR') game.carry.turnKey = false; if (e.code === 'KeyL') game.carry.lidUp(); if (e.code === 'KeyI') input.inspectHeld = false; if (e.code === 'KeyP') game.pointer.up(); if (e.code === 'KeyX') game.legs.up('kick'); if (e.code === 'KeyN') game.legs.up('stomp');
+    if (e.code === 'KeyO') game.voicechat.up(); if (e.code === 'KeyE') input.rotate = false; if (e.code === 'KeyR') game.carry.turnKey = false; if (e.code === 'KeyL') game.carry.lidUp(); if (e.code === 'KeyI') input.inspectHeld = false; if (e.code === 'KeyP') game.pointer.up(); if (e.code === 'KeyX') game.legs.up('kick'); if (e.code === 'KeyN') game.legs.up('stomp');
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') input.snap = false;
   });
   window.addEventListener('blur', () => { keys.clear(); input.fire = false; input.ads = false; input.rotate = false; input.snap = false; });
@@ -930,6 +940,7 @@ async function boot() {
     if (mode !== 'play') return;
     if (game.friends.open) { game.friends.close(); return; }
     if (!locked && !freeLook && !isMobile) { requestLock(); return; }
+    if (e.button === 0 && !isMobile && game.desk.second()) return;
     if (e.button === 0 && game.carry.busy) { game.carry.startThrow(); return; }
     if (e.button === 0) { input.fire = true; input.firePressed = true; }
     if (e.button === 2) { input.ads = true; input.adsPressed = true; }
@@ -1061,9 +1072,11 @@ async function boot() {
     input.mouseDX += dx * 1.5; input.mouseDY += dy * 1.5;
   };
   const lookEnd = (e) => lookers.delete(e.pointerId);
-  tLook.addEventListener('pointerdown', (e) => { game.audio.init(); lookStart(e); });
+  // two quick taps on a screen bring it close
+  const poke = { id: null, x: 0, y: 0, t: 0 };
+  tLook.addEventListener('pointerdown', (e) => { game.audio.init(); lookStart(e); poke.id = e.pointerId; poke.x = e.clientX; poke.y = e.clientY; poke.t = e.timeStamp; });
   tLook.addEventListener('pointermove', lookMove);
-  tLook.addEventListener('pointerup', lookEnd);
+  tLook.addEventListener('pointerup', (e) => { lookEnd(e); if (e.pointerId === poke.id && e.timeStamp - poke.t < 260 && Math.hypot(e.clientX - poke.x, e.clientY - poke.y) < 14) game.desk.second(e.clientX, e.clientY); });
   tLook.addEventListener('pointercancel', lookEnd);
   // The menu opens on press, so the click that ends the same tap would land on whatever part of the
   // menu is now under the finger (on phones, its close button). That one click is swallowed.
@@ -1350,7 +1363,7 @@ async function boot() {
 
   main = game.mainMenu = new MainMenu({
     click: () => { game.audio.init(); game.audio.ui(); }, get: (k) => settings[k],
-    onOption: (k, v) => { settings[k] = v; if (k === 'volume') game.audio.setVolume(v); if (k === 'crosshair') showCross(); if (k === 'gore' && !v) game.characters.clearBlood(); if (k === 'crowd' && game.crowd) game.crowd.resize(); saveSettings(settings); if (k === 'quality') game.perf.apply(); if (menu.syncOptions) menu.syncOptions(); },
+    onOption: (k, v) => { settings[k] = v; if (k === 'volume') game.audio.setVolume(v); if (k === 'voiceVol') game.voicechat.volume(v); if (k === 'micGain' && game.voicechat.mic) game.voicechat.mic.gain.gain.value = v; if (k === 'crosshair') showCross(); if (k === 'gore' && !v) game.characters.clearBlood(); if (k === 'crowd' && game.crowd) game.crowd.resize(); saveSettings(settings); if (k === 'quality') game.perf.apply(); if (menu.syncOptions) menu.syncOptions(); },
     onPlay: async (id) => { const same = game.map.id === id && !main.played; if (!same && !(await loadMap(id))) return; main.played = true; setMode('play'); },
   });
   game.lobby = new Lobby(game, main);
@@ -1503,10 +1516,10 @@ async function boot() {
     }
     updateHealth(dt);
     simulate(simDt);
-    playerBody.update(dt, player, player.pitch + player.recoilPitch, mode !== 'bench' && !player.dead && !game.vehicles.driving && !(game.glide && game.glide.ride));
+    playerBody.update(dt, player, player.pitch + player.recoilPitch, mode !== 'bench' && mode !== 'desk' && !player.dead && !game.vehicles.driving && !(game.glide && game.glide.ride));
     if (game.vehicles.driving) game.vehicles.camera(camera, player.yaw, player.pitch, 0);
     game.map.update(simDt, game.simTime, camera); game.cabin.update(simDt, camera); game.shakeCam(dt);
-    camera.updateMatrixWorld();
+    game.desk.frame(dt); camera.updateMatrixWorld(); game.voicechat.frame(dt); game.board.frame(); game.pcs.frame();
     // hands full: nothing else can be fired or used until it is put down
     if (player.dead && game.carry.busy) game.carry.drop(true);
     if (game.carry.busy || game.vehicles.driving || game.friends.cuffed) { input.fire = input.firePressed = input.ads = input.adsPressed = input.reload = input.modeToggle = false; }
@@ -1539,8 +1552,9 @@ async function boot() {
     xh.classList.toggle('ads', weapons.adsT > 0.6);
     document.body.classList.toggle('scoped', !!weapons.scoped && !input.menu); document.body.classList.toggle('melee-out', !!(weapons.def && weapons.def.melee)); zoom.frame(dt);
     // render
-    if (!game.finder.isOpen) game.drawWorld(); // the world waits, still, behind the finder's window
-    if (!player.dead && !game.carry.busy && !game.vehicles.driving && !game.friends.cuffed && !game.finder.isOpen) weapons.render(renderer);
+    game.cams.frame(dt);
+    if (!game.finder.isOpen && !(game.desk.on && game.desk.cover)) game.drawWorld(); // the world waits, still, behind the finder's window
+    if (!player.dead && !game.carry.busy && !game.vehicles.driving && !game.friends.cuffed && !game.finder.isOpen && mode !== 'desk') weapons.render(renderer);
     xh.style.visibility = player.dead ? 'hidden' : '';
     // clear per-frame edges
     input.firePressed = false; input.adsPressed = false; input.reload = false; input.modeToggle = false; input.jump = false; input.inspect = false;

@@ -3,7 +3,8 @@
  *  - RoomLink: the shared room of the Claude viewer this page is open in (signed-in people the page was shared with);
  *  - PeerLink: PeerJS (WebRTC), for the same page hosted on any ordinary website.
  * Both give: send(type, data, to) for things that must arrive in order, state(obj) for "how it is right now",
- * and the callbacks onMsg(from, type, data), onState(from, obj), onJoin(id), onLeave(id), onEnd(reason).
+ * voice(data) for a piece of somebody's voice, which is worth nothing when it is late,
+ * and the callbacks onMsg(from, type, data), onState(from, obj), onVoice(from, data), onJoin(id), onLeave(id), onEnd(reason).
  * Everything that arrives was written by somebody else's browser: whoever reads it checks every field.
  */
 const SIZE = new TextEncoder(), bytes = (s) => SIZE.encode(s).length;
@@ -17,9 +18,12 @@ export const tiny = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i
 const T0 = performance.now(), now = () => (performance.now() - T0) / 1000;
 
 class Link {
-  constructor(code, host) { this.code = code; this.host = host; this.id = null; this.hostId = null; this.open = false; this.done = false; this.max = MAX; this.pic = null; this.every = () => 1; this.skip = () => false; this.onMsg = this.onState = this.onJoin = this.onLeave = this.onEnd = this.onCode = () => {}; }
+  constructor(code, host) { this.code = code; this.host = host; this.id = null; this.hostId = null; this.open = false; this.done = false; this.max = MAX; this.pic = null; this.every = () => 1; this.skip = () => false; this.deaf = () => false; this.onMsg = this.onState = this.onVoice = this.onJoin = this.onLeave = this.onEnd = this.onCode = () => {}; }
   end(why) { if (this.done) return; this.close(); this.onEnd(why); }
+  voice() {}
 }
+/** A lane that is open and not already full of old sound. */
+const flows = (s, most = 40000) => s && s.readyState === 'open' && s.bufferedAmount < most;
 
 /* ------------------------------------------------ PeerJS ------------------------------------------------ */
 let lib = null;
@@ -49,12 +53,12 @@ const RELAY = 'wss://polybox-sandbox.ahhtornado9.workers.dev';
 const relay = () => { const q = new URLSearchParams(location.search).get('relay'); return q && /^localhost:\d+$/.test(q) ? 'ws://' + q : RELAY; };
 /** One player at the other end of the relay, with the same face as a connection of PeerJS. */
 class Far {
-  constructor(line, n) { this.line = line; this.n = n; this.label = 'e'; this.open = false; this.shut = false; this.h = {}; const c = this; this.fast = { onmessage: null, get readyState() { return c.open ? 'open' : 'closed'; }, get bufferedAmount() { return line.ws.bufferedAmount; }, send: (s) => line.put(n, 's', s) }; }
+  constructor(line, n) { this.line = line; this.n = n; this.label = 'e'; this.open = false; this.shut = false; this.h = {}; const c = this, lane = (k) => ({ onmessage: null, get readyState() { return c.open ? 'open' : 'closed'; }, get bufferedAmount() { return line.ws.bufferedAmount; }, send: (s) => line.put(n, k, s) }); this.fast = lane('s'); this.talk = lane('v'); }
   on(t, f) { (this.h[t] ||= []).push(f); }
   fire(t, v) { for (const f of this.h[t] || []) f(v); }
   up() { if (this.open || this.shut) return; this.open = true; this.fire('open'); }
   send(s) { this.line.put(this.n, 'e', s); }
-  hear(s) { let i = 0; while (i < s.length && !this.shut) { const b = s.indexOf(':', i), len = +s.slice(i + 1, b); if (b < 0 || !(len >= 0)) return; const m = s.slice(b + 1, b + 1 + len); if (s[i] === 'e') this.fire('data', m); else if (s[i] === 's' && this.fast.onmessage) this.fast.onmessage({ data: m }); i = b + 1 + len; } }
+  hear(s) { let i = 0; while (i < s.length && !this.shut) { const b = s.indexOf(':', i), len = +s.slice(i + 1, b); if (b < 0 || !(len >= 0)) return; const m = s.slice(b + 1, b + 1 + len); if (s[i] === 'e') this.fire('data', m); else { const l = s[i] === 's' ? this.fast : s[i] === 'v' ? this.talk : null; if (l && l.onmessage) l.onmessage({ data: m }); } i = b + 1 + len; } }
   over() { if (this.shut) return; this.shut = true; this.open = false; this.fire('close'); }
   close() { if (this.shut) return; this.line.flush(); this.over(); this.line.drop(this.n); }
 }
@@ -158,7 +162,11 @@ export class PeerLink extends Link {
     });
   }
   /** A second, faster lane beside the first: what gets lost there is not repeated, because something newer is on its way. */
-  quick(c) { try { const s = this.s = c.fast || c.peerConnection.createDataChannel('s', { ordered: false, maxRetransmits: 0 }); s.onmessage = (e) => { this.heard = now(); if (typeof e.data === 'string') for (const l of e.data.split('\n')) this.line(l); }; } catch { this.s = null; } }
+  quick(c) { try { const s = this.s = c.fast || c.peerConnection.createDataChannel('s', { ordered: false, maxRetransmits: 0 }); s.onmessage = (e) => { this.heard = now(); if (typeof e.data === 'string') for (const l of e.data.split('\n')) this.line(l); }; } catch { this.s = null; }
+    try { const v = this.v = c.talk || c.peerConnection.createDataChannel('v', { ordered: false, maxRetransmits: 0 }); v.onmessage = (e) => { this.heard = now(); let m = null; try { m = typeof e.data === 'string' && e.data.length < 6000 ? JSON.parse(e.data) : null; } catch { return; } if (Array.isArray(m) && typeof m[0] === 'string') this.onVoice(m[0], m[1]); }; } catch { this.v = null; } }
+  /** A piece of voice. The host passes it on to everybody who can hear it. */
+  voice(d) { if (!this.open) return; try { if (!this.host) { if (flows(this.v)) this.v.send(JSON.stringify(d)); } else this.spread('p1', d); } catch { /* it is closing */ } }
+  spread(from, d) { let s = null; for (const o of this.conns.values()) if (o.id !== from && flows(o.v) && !this.deaf(from, o.id, d)) try { o.v.send(s ||= JSON.stringify([from, d])); } catch { /* it is closing */ } }
   /** One player as they are right now: who, which count, what. */
   line(l) { const a = l.indexOf('|'), b = l.indexOf('|', a + 1); if (a < 1 || b < 0) return; const id = l.slice(0, a), n = +l.slice(a + 1, b), was = this.last.get(id); if (!(n >= 0) || (was !== undefined && n <= was && was - n < 400)) return; this.last.set(id, n); let o = null; try { o = JSON.parse(l.slice(b + 1)); } catch { return; } if (o && typeof o === 'object') this.onState(id, o); }
   guest(c) {
@@ -166,7 +174,8 @@ export class PeerLink extends Link {
     let q = null; const p = new Pipe(c, ([t, d, f, to]) => { if (!q) return; q.heard = now(); if (t[0] === '!') return; if (!to || to === 'p1') this.onMsg(q.id, t, d); if (to !== 'p1') { let s = null; for (const o of this.conns.values()) if (o !== q && (!to || to === o.id) && !this.skip(t, q.id, o.id)) o.p.put(s ||= JSON.stringify([t, d, q.id])); } });
     c.on('open', () => {
       if (this.conns.size + 1 >= this.max) { p.now('!full', 1); setTimeout(() => c.close(), 800); return; } q = { id: 'p' + this.next++, e: c, p, s: null, heard: now(), sn: -1, raw: null, got: new Map(), k: this.next };
-      const lane = (s) => { q.s = s; s.onmessage = (m) => { q.heard = now(); const t = m.data; if (typeof t !== 'string' || t.length > 24000) return; const i = t.indexOf('|'), n = +t.slice(0, i); if (!(n >= 0) || (n <= q.sn && q.sn - n < 400)) return; q.sn = n; q.raw = t.slice(i + 1); let o = null; try { o = JSON.parse(q.raw); } catch { q.raw = null; return; } if (o && typeof o === 'object') this.onState(q.id, o); }; }; if (c.fast) lane(c.fast); else c.peerConnection.ondatachannel = (e) => { if (e.channel.label === 's') lane(e.channel); };
+      const lane = (s) => { q.s = s; s.onmessage = (m) => { q.heard = now(); const t = m.data; if (typeof t !== 'string' || t.length > 24000) return; const i = t.indexOf('|'), n = +t.slice(0, i); if (!(n >= 0) || (n <= q.sn && q.sn - n < 400)) return; q.sn = n; q.raw = t.slice(i + 1); let o = null; try { o = JSON.parse(q.raw); } catch { q.raw = null; return; } if (o && typeof o === 'object') this.onState(q.id, o); }; }; const talk = (v) => { q.v = v; let n = 60, t0 = now(); v.onmessage = (m) => { const t = q.heard = now(); n = Math.min(90, n + (t - t0) * 45); t0 = t; if (n < 1 || typeof m.data !== 'string' || m.data.length > 6000) return; n--; let d = null; try { d = JSON.parse(m.data); } catch { return; } if (!Array.isArray(d)) return; this.onVoice(q.id, d); this.spread(q.id, d); }; };
+      if (c.fast) { lane(c.fast); talk(c.talk); } else c.peerConnection.ondatachannel = (e) => { if (e.channel.label === 's') lane(e.channel); else if (e.channel.label === 'v') talk(e.channel); };
       this.conns.set(q.id, q); p.now('!you', q.id); for (const o of this.conns.values()) if (o !== q) { o.p.say('!in', q.id); p.say('!in', o.id); } const gone = () => this.drop(q); c.on('close', gone); c.on('error', gone); this.onJoin(q.id);
     });
   }
@@ -248,7 +257,9 @@ export class RoomLink extends Link {
       if (this.done) return;
     }
   }
-  hear(id, v) { if (typeof v[0] === 'string') this.onMsg(id, v[0], v[1]); }
+  hear(id, v) { if (v[0] === '!v') this.onVoice(id, v[1]); else if (typeof v[0] === 'string') this.onMsg(id, v[0], v[1]); }
+  /** The room carries little: voice only goes along while nothing else is waiting. */
+  voice(d) { if (this.open && this.queued < 1500) this.send('!v', d); }
   gone(id) { this.seen.delete(id); delete this.last[id]; delete this.buf[id]; this.dirty = true; this.onLeave(id); if (id === this.hostId) this.end('The host left, so the server is closed'); }
   /** Forget what everybody has confirmed, and stop waiting for somebody who is not answering. */
   prune() { let a = Infinity; const t = now(); for (const s of this.seen.values()) { if (t - s.at > 8) continue; a = Math.min(a, s.ack ?? -1); } if (this.seen.size === 0) a = Infinity; while (this.out.length && this.out[0][0] <= a) { this.queued -= this.out.shift().n; this.dirty = true; } }

@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { glow } from './perf.js';
 import { GROUP, igroups, rand, clamp, makeCanvas, canvasTexture, softDotTexture, propName } from './map.js';
 import { assetDef, assetMaterial, dsMaterial, physClass, PHYS } from './assets.js';
+import { isSetup } from './pcs.js';
 import { isPaper } from './sheets.js';
 
 /* ------------------------------------------------------------------------------------------ */
@@ -798,6 +799,7 @@ export class ToolSystem {
       if (this.setting('spawner', 'frozen')) for (const q of Object.values(n.ragdoll.parts)) this.freezeBody(q.body, true);
       g.pushUndo({ type: 'npc', obj: n }); return;
     }
+    if (isSetup(kind)) { const p = c.hit && c.normal.y > 0.6 ? c.point : g.player.position.clone().add(new THREE.Vector3(-Math.sin(g.player.yaw) * 2.4, 0, -Math.cos(g.player.yaw) * 2.4)); g.pcs.setup(p.clone(), yaw); return; }
     if (isPaper(kind)) { g.spawnPaper(kind, c.hit ? c.point : g.camera.position.clone().addScaledVector(c.dir, 3), c.hit ? c.normal : null, yaw); return; }
     let prop;
     if (c.hit) prop = g.map.spawnPropAt(kind, c.point, c.normal, yaw);
