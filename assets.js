@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { Ware, spotOf, geoOf } from './wares.js';
 
 let LIB = null;
 
@@ -201,6 +202,8 @@ function lazyDef(meta, src) {
           geo.computeBoundingSphere();
           return { key, geo, piece };
         });
+        // plates in a stack, bottles in a crate: spun here from their outline instead of being sent once more with every set
+        for (const [piece, q] of Object.entries(meta.pieces || {})) if (q.ware && q.ware.p) { const w = wareOf(q.ware.id), M = spotOf(q.ware); if (w) for (const [key, s] of w.lathe(20, M)) { const geo = geoOf(s); geo.computeBoundingSphere(); parts.push({ key, geo, piece }); } }
         src = null;
       }
       return parts;
@@ -276,8 +279,8 @@ export function loadMoreAssets(file, onProgress = null) { let e = MORE.get(file)
 async function morePack(file, onProgress = null) {
   if (!LIB) return false;
   try {
-    const mod = await import(file), big = !!mod.TEX, list = mod.GLBS || [mod.GLB];
-    if (mod.TEX) await Promise.all(Object.entries(mod.TEX).map(async ([name, t]) => { const o = {}; for (const k of ['c', 'n']) if (t[k]) { const im = new Image(); im.src = t[k]; await im.decode(); const x = new THREE.Texture(im); x.flipY = false; if (k === 'c') x.colorSpace = THREE.SRGBColorSpace; o[k] = x; } LIB.tex[name] = o; }));
+    const mod = await import(file), big = !!mod.TEX && !mod.SMALL, list = mod.GLBS || [mod.GLB];
+    if (mod.TEX) await Promise.all(Object.entries(mod.TEX).map(async ([name, t]) => { const o = {}; for (const k of ['c', 'n']) if (t[k]) { const im = new Image(); im.src = t[k]; await im.decode(); const x = new THREE.Texture(im); x.flipY = !!mod.SMALL; if (k === 'c') x.colorSpace = THREE.SRGBColorSpace; o[k] = x; } LIB.tex[name] = o; }));
     for (let q = 0; q < list.length; q++) {
       const raw = atob(list[q]), bin = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i);
       const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
@@ -321,6 +324,10 @@ export function dsMaterial(key) {
   if (!LIB.ds[key]) { const m = b.clone(); m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; LIB.ds[key] = m; }
   return LIB.ds[key];
 }
+
+const WARES = new Map();
+/** The outline a piece of china or glass was spun from, ready to be broken; null for everything else. */
+export function wareOf(id) { let w = WARES.get(id); if (w === undefined) { const d = LIB && LIB.defs[id], m = d && d.meta.ware; w = m ? new Ware(m, assetSpec, d.meta.phys) : null; if (d) WARES.set(id, w); } return w; }
 
 export function assetDef(id) { return LIB && LIB.defs[id] ? LIB.defs[id] : null; }
 export function assetIcon(id) { return (LIB && LIB.icons[id]) || null; }

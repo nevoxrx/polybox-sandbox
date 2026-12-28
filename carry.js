@@ -48,7 +48,7 @@ export class CarrySystem {
   constructor(game) { this.game = game; this.held = null; this.loose = []; this.charge = 0; this.charging = false; this.k = 0; this.aim = null; this.arms = null; this.model = null; this.keys = document.getElementById('useprompt'); this.last = ''; }
   get busy() { return !!(this.held || (this.game.sheets && this.game.sheets.hand)); }
   hands() {
-    const id = this.game.settings.playerModel; if (this.arms && this.model === id) return this.arms; if (this.arms) this.arms.forEach((a) => a.dispose());
+    const id = this.game.look; if (this.arms && this.model === id) return this.arms; if (this.arms) this.arms.forEach((a) => a.dispose());
     const look = getArchetypeLook(id); this.model = id; return (this.arms = [new Arm(this.game.scene, look, 1), new Arm(this.game.scene, look, -1)]);
   }
   /** Size of a prop seen from where the player stands: half extents and centre, in the turned frame q. */

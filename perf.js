@@ -63,7 +63,7 @@ export class Perf {
     for (const o of [...extra, ...(this.g.gore ? this.g.gore.samples() : [])]) if (o.isMaterial) add(o); else if (o.isObject3D) G.add(o);
     if (!this.warmed) { this.warmed = true; await this.once(scene, cam, full); }
     const f = new THREE.Vector3(0, 0, -2).applyQuaternion(cam.quaternion).add(cam.position); G.position.copy(f); scene.add(G); G.updateMatrixWorld(true);
-    try { await Promise.race([this.R.compileAsync(scene, cam), new Promise((r) => setTimeout(r, 9000))]); this.R.shadowMap.needsUpdate = true; this.g.drawWorld(cam); } catch (e) { console.warn('warm', e && e.message); } finally { G.removeFromParent(); for (const o of G.children) if (o.isInstancedMesh) o.dispose(); geo.dispose(); full.dispose(); plain.dispose(); }
+    try { await Promise.race([this.R.compileAsync(scene, cam), new Promise((r) => setTimeout(r, 9000))]); this.R.shadowMap.needsUpdate = true; this.g.drawWorld(cam); } catch (e) { console.warn('warm', e && e.message); } finally { if (this.g.gore) this.g.gore.stains.tidy(); G.removeFromParent(); for (const o of G.children) if (o.isInstancedMesh) o.dispose(); geo.dispose(); full.dispose(); plain.dispose(); }
   }
   sort(m) { return [m.type, m.side, m.transparent, m.alphaTest > 0, m.vertexColors, m.flatShading, m.map ? m.map.channel : 'x', m.normalMap ? m.normalMap.channel : 'x', m.roughnessMap ? 1 : 0, m.metalnessMap ? 1 : 0, m.emissiveMap ? m.emissiveMap.channel : 'x', m.aoMap ? m.aoMap.channel : 'x', m.transmission > 0, m.clearcoat > 0, m.sheen > 0, m.iridescence > 0, m.fog, m.toneMapped, m.customProgramCacheKey ? String(m.customProgramCacheKey()).slice(0, 4000) : ''].join('|'); }
 }

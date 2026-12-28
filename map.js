@@ -687,6 +687,10 @@ export class DecalSystem {
       if (++n >= maxUploads) break;
     }
   }
+  /** Take the marks off everything inside a box [x0, x1, y0, y1, z0, z1]. */
+  wipe(b) {
+    const p = new THREE.Vector3(), T = this.T, m = 0.12; for (const t of this.tiles) { const s = t.surface, ax = Math.abs(s.n.x) > 0.5 ? 0 : Math.abs(s.n.y) > 0.5 ? 1 : 2, at = s.d * (s.n.x + s.n.y + s.n.z); if (at < b[ax * 2] - m || at > b[ax * 2 + 1] + m) continue; let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (let i = 0; i < 8; i++) { p.set(b[i & 1], b[2 + (i >> 1 & 1)], b[4 + (i >> 2)]); const u = p.dot(s.u), v = p.dot(s.v); u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); } const x0 = Math.max(0, u0 - m - t.i * T), x1 = Math.min(T, u1 + m - t.i * T), y0 = Math.max(0, v0 - m - t.j * T), y1 = Math.min(T, v1 + m - t.j * T); if (x1 <= x0 || y1 <= y0) continue; t.ctx.clearRect(x0 * this.ppm, y0 * this.ppm, (x1 - x0) * this.ppm, (y1 - y0) * this.ppm); this.dirty.add(t); }
+  }
   clear() {
     for (const t of this.tiles) {
       this.group.remove(t.mesh);

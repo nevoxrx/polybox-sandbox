@@ -135,6 +135,8 @@ export class Stains {
     for (const q of this.pools) { if (!q.live) continue; const to = Math.min(q.max, Math.sqrt(q.ml * 1e-6 / (Math.PI * 0.0021))); q.t -= dt; if (to - q.r < 0.002) { if (q.t < 0) q.live = false; continue; } const was = q.r; q.r += (to - q.r) * Math.min(1, dt * 0.7); if (Math.floor(q.r / 0.12) !== Math.floor(was / 0.12)) for (let k = 0; k < 6; k++) { const a = k * 1.047, h = this.cast(V(q.p.x + Math.cos(a) * q.r, q.p.y + 0.12, q.p.z + Math.sin(a) * q.r), V(0, -1, 0), 0.24); if (!h || Math.abs(h.p.y - q.p.y) > 0.035) { q.max = Math.min(q.max, was); q.r = Math.min(q.r, q.max); break; } } if (q.i < 0) { if (q.r > (q.sr || 0) * 1.12 + 0.006) { q.sr = q.r; this.g.snow.blood(q.p.x, q.p.y, q.p.z, q.r * 1.5, 0.95); } continue; } q.k = (q.k || 0) + dt; if (q.k > 0.03) { q.k = 0; this.put(q.i, q.p, q.n, q.r * 3.4, q.dir); } }
   }
   clear() { this.mesh.count = 0; this.at = 0; this.pools.length = 0; }
+  /** The one drawn behind the loading screen, to get the graphics card ready, goes again. */
+  tidy() { if (!this.at && !this.pools.length) this.mesh.count = 0; }
 }
 
 /* ------------------------------------------------ loose pieces ------------------------------------------------ */

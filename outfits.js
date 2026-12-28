@@ -1361,6 +1361,15 @@ export async function redeemCode(text) {
   if (a) unlockCharacter(a.id); return a || null;
 }
 export const ARCH_BY_ID = Object.fromEntries(ARCHETYPES.map((a) => [a.id, a]));
+/** A character with safety gear over the clothes: "kodii+cehv" (coverall, ear defenders, gloves, visor). Known after the first call; null for anything else. */
+export function geared(id) {
+  if (typeof id !== 'string') return null; if (ARCH_BY_ID[id]) return id; const m = /^([a-z0-9_]+)\+(c?e?h?v?)$/i.exec(id), base = m && ARCH_BY_ID[m[1]]; if (!base || !m[2]) return null; if (base.look && base.look.own) return base.id; const on = (k) => m[2].includes(k), SUIT = '#d9661c';
+  const dress = (L) => { if (on('c')) { for (const k of ['shirtTex', 'pantsTex', 'allTex', 'gown', 'skirt', 'armC']) delete L[k]; Object.assign(L, { shirt: SUIT, shirtTex: `hivis|${SUIT}|#ccd2d8`, armC: SUIT, sleeves: 'long', pants: SUIT, legs: 'long', cut: 'work', shoes: L.shoes || '#26221e' }); } if (on('h')) L.gloves = '#c98f4e'; };
+  ARCH_BY_ID[id] = { ...base, id, of: base.id, look: { ...base.look }, vary: (L, p) => { if (base.vary) base.vary(L, p); dress(L); }, fn: (b, L) => {
+    const keep = {}; for (const n of PART_NAMES) if (n !== 'head') keep[n] = [b.p[n].solid.slice(), b.p[n].meshes.slice()]; if (base.fn) base.fn(b, L); if (on('c')) { for (const n in keep) { b.p[n].solid = keep[n][0]; b.p[n].meshes = keep[n][1]; } A.zipper && A.zipper(b, '#1d2023'); }
+    if (on('e')) A.headset(b, '#e8b41a'); if (on('v')) { b.put('head', 'riot_visor', { a: '#cfe3ea' }); }
+  } }; return id;
+}
 
 /** NPCs placed on the map at start / reset (desktop; mobile takes the first part). */
 export const LINEUP = ['kodii', 'casual', 'hoodie', 'business', 'officeworker', 'construction', 'chef', 'police', 'paramedic', 'firefighter',
@@ -1369,7 +1378,7 @@ export const LINEUP = ['kodii', 'casual', 'hoodie', 'business', 'officeworker', 
 /** Resolve the full look of an outfit for a given seed (colour variations are seeded). */
 export function resolveLook(id, seed) {
   const A0 = ARCH_BY_ID[id] || ARCHETYPES[0];
-  const r = seededRandom(seed * 7919 + id.length * 131);
+  const r = seededRandom(seed * 7919 + (A0.of || id).length * 131);
   const pick = (arr) => arr[Math.floor(r() * arr.length)];
   const L = {
     id: A0.id, skin: KODII_SKIN, neck: KODII_NECK, face: 'smile', shirt: '#111113', sleeves: 'short', pants: '#1f9e1f', legs: 'shorts',

@@ -48,7 +48,7 @@ export class Bike extends Car {
   }
   /** Whoever rides is there to see, hands on the grips and feet on the pegs. */
   person() {
-    const g = this.g, V_ = g.vehicles, mine = V_.driving === this, id = g.settings.playerModel; if (!mine) { if (this.man) this.man.root.visible = false; return; }
+    const g = this.g, V_ = g.vehicles, mine = V_.driving === this, id = g.look; if (!mine) { if (this.man) this.man.root.visible = false; return; }
     if (!this.man || this.manId !== id) { if (this.man) this.man.root.removeFromParent(); this.manId = id; this.man = buildCharacter(id, 3); this.prop.group.add(this.man.root); this.pose(this.man); } const B = this.man; B.root.visible = true; const inside = V_.view ? 1 : 0; if (this.wasIn !== inside) { this.wasIn = inside; B.parts.head.traverse((o) => { if (o.isMesh) o.layers.set(inside ? 1 : 0); }); for (const o of B.parts.torso.children) if (o.isMesh) o.layers.set(inside ? 1 : 0); }
     const L = clamp(this.roll * 0.35, -0.3, 0.3); B.parts.torso.rotation.set(0.34 + clamp(this.brk * 0.05 - this.thr * 0.04, -0.05, 0.05), 0, -L * 0.4); B.parts.head.rotation.set(-0.20, this.steer * 0.8, L);
   }

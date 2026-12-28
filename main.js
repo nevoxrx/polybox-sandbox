@@ -8,6 +8,7 @@ import {
 } from './map.js';
 import { Voices } from './voice.js';
 import { Atc } from './atc.js';
+import { geared } from './outfits.js';
 import { CharacterManager, ARCHETYPES, isUnlocked, PlayerBody, SHADOW_ONLY_LAYER, playVoice, loadVoices, fleshSound } from './characters.js';
 import { WeaponSystem, WEAPONS, WEAPON_ORDER, buildWeaponModel } from './weapons.js';
 import { Workbench } from './workbench.js';
@@ -33,6 +34,8 @@ import { openStock } from './stock.js';
 import { Warehouse } from './warehouse.js';
 import { Rail } from './rail.js';
 import { City } from './city.js';
+import { Rage } from './rage.js';
+import { RoomDesign } from './roomdesign.js';
 import { Ordnance } from './airarm.js';
 import './aircab.js';
 import './cargo.js';
@@ -208,11 +211,13 @@ class AudioEngine {
       L.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z);
     }
   }
+  /** Ear defenders on or off. */
+  muffle(on) { this.ears = !!on; const s = this.slow ?? 1, u = this.underwater; this.slow = -1; this.setFilters(s < 0 ? 1 : s, u); }
   setFilters(slow, underwater) {
     if (!this.ready) return;
     if (slow === this.slow && underwater === this.underwater) return;
     this.slow = slow; this.underwater = underwater;
-    const f = underwater ? 520 : slow < 0.99 ? 1500 + slow * 9000 : 20000;
+    const f = underwater ? 520 : Math.min(this.ears ? 1500 : 20000, slow < 0.99 ? 1500 + slow * 9000 : 20000);
     this.lp.frequency.setTargetAtTime(f, this.ctx.currentTime, 0.08);
   }
   env(gain, t, a, d) {
@@ -382,7 +387,7 @@ async function boot() {
   const rapierReady = RAPIER.init();
   await assetsReady;
   const intro = splash(QUICK);
-  await loadMoreAssets('./assetsdata2.js', (f) => setLoad(0.08 + f * 0.02, 'Loading machines and hand tools')); await loadMoreAssets('./assetsdata5.js'); await loadMoreAssets('./assetsdata6.js'); await loadMoreAssets('./assetsdata10.js');
+  await loadMoreAssets('./assetsdata2.js', (f) => setLoad(0.08 + f * 0.02, 'Loading machines and hand tools')); await loadMoreAssets('./assetsdata5.js'); await loadMoreAssets('./assetsdata6.js'); await loadMoreAssets('./assetsdata10.js'); await loadMoreAssets('./assetsdata11.js');
   addParts(); addPaper(); addArt(); await addArtIcons(); await addSetup();
   setLoad(0.08, 'Loading Blender gun models');
   const npcReady = loadNPCParts();
@@ -443,6 +448,8 @@ async function boot() {
   const game = {
     THREE, RAPIER, renderer, scene, camera, world, envMap, isMobile, settings,
     colliderInfo: new Map(), floaters: new Set(), timeScale: 1, simTime: 0,
+    /** What the player looks like right now: the chosen character with whatever is worn over it. */
+    get look() { const id = settings.playerModel || 'kodii', G = this.gear; return (G && G.on.size && geared(id + G.tail)) || id; },
     audio: new AudioEngine(), ui: null, player: null,
   };
   game.physicsHooks = physicsHooks;
@@ -463,7 +470,7 @@ async function boot() {
   setLoad(0.3, 'Building dev courtyard');
   game.map = buildMap(game);
   game.yard = new Yard(game);
-  game.snow = new Snow(game); game.vehicles = new VehicleSystem(game); game.ride = new Ride(game); game.fires = new Fires(game); game.airport = new Airport(game); game.places = [Harbour, Dishes, Polar, Neon, Mall, Station, Volcano, Waterpark, Warehouse, Rail, City].map((P) => new P(game)); game.ordnance = new Ordnance(game); game.airsnd = new AirSound(game); game.air = new Air(game); game.pilot = new Pilot(game); game.flora = new Flora(game); game.tracks = new Tracks(game); const floraReady = game.flora.load().catch((e) => console.warn('No trees', e));
+  game.snow = new Snow(game); game.vehicles = new VehicleSystem(game); game.ride = new Ride(game); game.fires = new Fires(game); game.airport = new Airport(game); game.design = new RoomDesign(game, { setMode: (k) => setMode(k) }); game.places = [Harbour, Dishes, Polar, Neon, Mall, Station, Volcano, Waterpark, Warehouse, Rail, City, Rage].map((P) => new P(game)); game.ordnance = new Ordnance(game); game.airsnd = new AirSound(game); game.air = new Air(game); game.pilot = new Pilot(game); game.flora = new Flora(game); game.tracks = new Tracks(game); const floraReady = game.flora.load().catch((e) => console.warn('No trees', e));
   let shakeK = 0, shakeT = 0; game.shake = (k) => { shakeK = Math.min(3, Math.max(shakeK, k)); }; game.shakeCam = (dt) => { if (shakeK < 0.01) return; shakeT += dt * 38; shakeK *= Math.exp(-dt * 2.6); camera.rotation.x += Math.sin(shakeT * 1.13) * 0.012 * shakeK; camera.rotation.y += Math.sin(shakeT * 0.91 + 2) * 0.010 * shakeK; camera.rotation.z += Math.sin(shakeT * 0.77 + 1) * 0.014 * shakeK; };
   // a parachute: opens a moment after leaving the aircraft and swings the player down gently
   let canopy = null; game.chute = (at, v) => { const p = player.position; game.nudge(at.x - p.x, at.y - p.y, at.z - p.z); player.velocity.copy(v); player.grounded = false; player.chute = 0.001; if (!canopy) { const m = new THREE.MeshStandardMaterial({ color: '#d8703a', side: THREE.DoubleSide, roughness: 0.9 }), g = new THREE.SphereGeometry(3.4, 18, 7, 0, 6.2832, 0, 1.25), L = []; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.2832; L.push(0, -5.2, 0, Math.cos(a) * 3.2, 1.1, Math.sin(a) * 3.2); } canopy = new THREE.Group(); canopy.add(new THREE.Mesh(g, m), new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(L, 3)), new THREE.LineBasicMaterial({ color: '#e8e4d8' }))); canopy.traverse((o) => { o.castShadow = true; }); scene.add(canopy); } };
@@ -537,6 +544,8 @@ async function boot() {
     },
     /** What the others see on this player: kept for the body that falls. A limb or a head only comes off with the shot that kills. */
     wound(put, k) { const c = this.corpse; if (this.dead) { if (c && game.characters.npcs.includes(c)) put(c); return; } this.marks.push([game.simTime, put, k]); if (this.marks.length > 12) this.marks.shift(); },
+    /** A small cut from a splinter: it hurts, but it neither pushes nor kills. */
+    sting(amount) { if (this.dead || game.vehicles.driving || (!settings.playerDamage && !game.net.on) || mode !== 'play' || this.health <= 12) return false; this.health = Math.max(12, this.health - amount); this.hurtAt = clock; hurtFlash = Math.min(1, hurtFlash + 0.22); this.recoilPitch += rand(0.004, 0.012); if (clock - lastPain > 1.4) { lastPain = clock; playVoice(game, { x: this.position.x, y: this.position.y + 1.5, z: this.position.z }, this.voice, 'grunt', 0.4); } return true; },
     marks: [],
     die(from, melee, how = melee ? 'melee' : 'gunshot') {
       if (this.fly && game.setFly) game.setFly(false);
@@ -552,7 +561,7 @@ async function boot() {
       if (game.carry.busy) game.carry.drop(true);
       if (game.tools.held) game.tools.release(false);
       if (this.corpse && game.characters.npcs.includes(this.corpse)) game.characters.remove(this.corpse);
-      this.corpse = game.characters.spawnPlayerBody(settings.playerModel, this.position, this.yaw + Math.PI, this.velocity);
+      this.corpse = game.characters.spawnPlayerBody(game.look, this.position, this.yaw + Math.PI, this.velocity);
       const W = this.marks; this.marks = []; for (const [t, put, k] of W) if (!/[hs]/.test(k) || game.simTime - t < 1) put(this.corpse); if (!game.net.hitBy) game.gore.slain(this.corpse, from, how, this.blow);
       const d = new THREE.Vector3(this.position.x - from.x, 0, this.position.z - from.z); if (d.lengthSq() < 1e-6) d.z = 1; d.normalize();
       if (!melee) game.characters.blood.hit(new THREE.Vector3(this.position.x, this.position.y + 1.2, this.position.z).addScaledVector(d, 0.14), d, d.clone().negate(), 1, { x: 0, y: 0, z: 0 });
@@ -642,6 +651,8 @@ async function boot() {
   game.characters.spawnLineup();
 
   const playerBody = new PlayerBody(game);
+  /** The figure shown in the mirror, in the hands and to the others, after a change of clothes. */
+  game.dressUp = () => { const id = game.look; weapons.setPlayerModel(id); playerBody.set(id); };
   game.playerBody = playerBody; game.legs = new Legs(game);
   game.map.sun.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
 
@@ -726,7 +737,7 @@ async function boot() {
     $('start').classList.toggle('show', m === 'start' || m === 'paused');
     $('start').classList.toggle('paused', m === 'paused');
     if (m === 'main') { keys.clear(); input.fire = false; input.ads = false; touch.fire = false; if (document.pointerLockElement) document.exitPointerLock(); game.vehicles.driving && game.vehicles.exit(true); main.open(mainPanel); mainPanel = null; } else if (main && main.on) main.close();
-    $('hud').classList.toggle('hide', m === 'bench' || m === 'main');
+    $('hud').classList.toggle('hide', m === 'bench' || m === 'main' || m === 'design');
     $('copier').classList.toggle('show', m === 'copier');
     if (m === 'copier') { keys.clear(); input.fire = false; input.ads = false; touch.fire = false; if (document.pointerLockElement) document.exitPointerLock(); }
     document.body.classList.toggle('playing', m === 'play'); $('touch').classList.toggle('hide', m !== 'play' && m !== 'menu'); $('zoomer').classList.toggle('hide', m !== 'play');
@@ -735,7 +746,7 @@ async function boot() {
     if (spawnLbl) spawnLbl.textContent = m === 'menu' ? 'CLOSE' : 'SPAWN';
     if (m === 'menu') { keys.clear(); input.fire = false; input.ads = false; touch.fire = false; menu.open(); if (document.pointerLockElement) document.exitPointerLock(); }
     else { menu?.close(); game.finder?.close(); }
-    if (m === 'desk') { keys.clear(); for (const k of ['fire', 'firePressed', 'ads', 'adsPressed', 'reload', 'rotate', 'snap', 'jump', 'modeToggle', 'inspect', 'inspectHeld']) input[k] = false; touch.fire = touch.adsToggle = touch.sprint = false; touch.move.x = touch.move.y = 0; touch.hold.clear(); pad.reset(); game.friends.close(); document.body.classList.remove('scoped'); if (document.pointerLockElement) document.exitPointerLock(); }
+    if (m === 'desk' || m === 'design') { keys.clear(); for (const k of ['fire', 'firePressed', 'ads', 'adsPressed', 'reload', 'rotate', 'snap', 'jump', 'modeToggle', 'inspect', 'inspectHeld']) input[k] = false; touch.fire = touch.adsToggle = touch.sprint = false; touch.move.x = touch.move.y = 0; touch.hold.clear(); pad.reset(); game.friends.close(); document.body.classList.remove('scoped'); if (document.pointerLockElement) document.exitPointerLock(); }
     if (m === 'bench') { if (document.pointerLockElement) document.exitPointerLock(); bench.open(); }
     if (m === 'photo') { keys.clear(); for (const k of ['fire', 'firePressed', 'ads', 'adsPressed', 'reload', 'rotate', 'snap', 'jump', 'modeToggle']) input[k] = false; touch.fire = touch.adsToggle = touch.sprint = false; touch.move.x = touch.move.y = 0; touch.hold.clear(); pad.reset(); game.friends.close(); document.body.classList.remove('scoped'); photo.enter(); }
     if (m === 'play') requestLock();
@@ -839,12 +850,14 @@ async function boot() {
   game.openNPCs = () => { setMode('menu'); menu.setTab('npcs'); };
   menu = game.menu = new SpawnMenu(game, {
     onWeapon: (id) => {
+      if (game.design.on) { game.design.refuse(); return; }
       if (WEAPONS[id].needsAssembly && !weapons.unlocked[id]) { menu.close(); setMode('bench'); return; }
       selectWeapon(id);
     },
-    onNPC: (id) => spawnNPC(id),
+    onNPC: (id) => { if (game.design.on) { game.design.refuse(); return; } spawnNPC(id); },
     // picking a prop closes the menu and hands over the tool gun loaded with it
     onProp: (id) => {
+      if (game.design.on) { game.design.add(id); return; }
       game.tools.setSpawnKind(id);
       weapons.equip('toolgun');
       saveSettings(settings);
@@ -853,17 +866,18 @@ async function boot() {
     },
     // vehicle models only come down the wire the first time one is wanted
     onVehicle: async (id) => {
+      if (game.design.on) { game.design.refuse(); return; }
       if (!game.vehicles.ready(id)) { game.ui.toast('Loading the vehicle model'); try { await game.vehicles.ensure(id); } catch (err) { console.error(err); game.ui.toast('The vehicle models did not load'); return; } }
       game.tools.setSpawnKind(id); game.tools.setTool('spawner'); weapons.equip('toolgun'); setMode('play'); game.ui.toast(`Tool gun: ${game.vehicles.name(id)}`);
     },
-    onTool: (id) => { game.tools.setTool(id); if (weapons.cur === 'toolgun') game.audio.sfx('select'); weapons.equip('toolgun'); game.ui.weaponChanged(weapons); saveSettings(settings); },
+    onTool: (id) => { if (game.design.on) { game.design.refuse(); return; } game.tools.setTool(id); if (weapons.cur === 'toolgun') game.audio.sfx('select'); weapons.equip('toolgun'); game.ui.weaponChanged(weapons); saveSettings(settings); },
     onToolSetting: (tool, k, v) => { game.tools.setSetting(tool, k, v); saveSettings(settings); },
     onGlow: (hex) => { game.tools.setGlowColor(hex); saveSettings(settings); },
     onClearProps: () => { game.map.clearSpawnedProps(); game.ui.toast('Spawned props removed'); },
     onClearConstraints: () => { game.tools.clearConstraints(); game.ui.toast('Constraints removed'); },
-    onPhysgun: () => { selectWeapon('physgun'); },
-    onToolgun: () => { selectWeapon('toolgun'); },
-    onPlayerModel: (id) => { settings.playerModel = id; weapons.setPlayerModel(id); playerBody.set(id); saveSettings(settings); },
+    onPhysgun: () => { if (game.design.on) { game.design.refuse(); return; } selectWeapon('physgun'); },
+    onToolgun: () => { if (game.design.on) { game.design.refuse(); return; } selectWeapon('toolgun'); },
+    onPlayerModel: (id) => { settings.playerModel = id; game.dressUp(); saveSettings(settings); },
     onFov: (v) => { settings.fov = v; saveSettings(settings); },
     onSlow: (v) => { settings.slowmo = v; },
     onSens: (v) => { settings.sens = v; saveSettings(settings); },
@@ -875,7 +889,7 @@ async function boot() {
     onRemoveNPCs: () => { game.characters.removeAll(); game.ui.toast('All NPCs removed'); },
     onRefill: () => { weapons.refill(); game.ui.weaponChanged(weapons); game.ui.toast('Ammo refilled'); },
     onReset: () => resetMap(),
-    onClose: () => setMode('play'),
+    onClose: () => (game.design.on ? game.design.back() : setMode('play')),
   });
 
   game.onToolSettings = () => menu.refreshTool();
@@ -1510,7 +1524,7 @@ async function boot() {
     time += dt; game.net.tick(rawDt);
     fpsAcc += rawDt; fpsN++;
     if (fpsAcc > 0.5) { fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} FPS`; fpsAcc = 0; fpsN = 0; }
-    if (game.net.on && (mode === 'bench' || mode === 'main' || (mode === 'photo' && !photo.rate))) simulate(dt); // the others do not wait
+    if (game.net.on && (mode === 'bench' || mode === 'main' || mode === 'design' || (mode === 'photo' && !photo.rate))) simulate(dt); // the others do not wait
     if (mode === 'bench') {
       bench.update(dt, time);
       renderer.clear();
@@ -1519,6 +1533,7 @@ async function boot() {
     }
     if (mode === 'main' || mode === 'loading') return; // the menu covers everything, so the world rests
     if (mode === 'photo') { photo.frame(dt); return; }
+    if (mode === 'design') { game.design.frame(dt); return; }
     const ts = game.net.on ? 1 : settings.slowmo;
     game.timeScale = ts;
     const simDt = dt * ts;

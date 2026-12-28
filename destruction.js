@@ -9,6 +9,7 @@ import * as M from './meshops.js';
 import { rand, clamp, GROUP, igroups } from './map.js';
 import { assetDef, assetMaterial, assetSpec, addMaterials, dsMaterial, isSeeThrough, detailUV, weld } from './assets.js';
 import { stamp, deal, Cables } from './marks.js';
+import { Litter, whole, knocked, rattle, struck, scatter, parting } from './shards.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const _v = V(), _w = V(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4();
@@ -153,6 +154,8 @@ class Bits {
     }
   }
   clear() { for (const K of Object.values(this.k)) { K.list.length = 0; K.mesh.count = 0; } }
+  /** Everything in one box goes: x0, x1, y0, y1, z0, z1. */
+  clean(b) { for (const K of Object.values(this.k)) { const n = K.list.length; K.list = K.list.filter(({ p }) => !(p.x > b[0] && p.x < b[1] && p.y > b[2] && p.y < b[3] && p.z > b[4] && p.z < b[5])); if (K.list.length !== n) K.dirty = true; } }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -234,7 +237,7 @@ function template(kind, def) {
     const body = comps.length && comps[0].diag > 0.45 * Math.hypot(def.meta.hi[0] - def.meta.lo[0], def.meta.hi[1] - def.meta.lo[1], def.meta.hi[2] - def.meta.lo[2]) ? comps[0] : def.meta, lo = body.lo, hi = body.hi, e = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], th = e.indexOf(Math.min(...e)), w = e[th === 0 ? 2 : 0] * 0.62, h = e[th === 1 ? 2 : 1] * 0.55, n = Math.max(e[0], e[1], e[2]) > 0.5 ? 2 : 1;
     for (let i = 0; i < n; i++) { const P = boardParts(w / n * 0.95, h, i > 0, i + 3), r = new THREE.Matrix4(); if (th === 0) r.makeRotationY(Math.PI / 2); else if (th === 1) r.makeRotationX(-Math.PI / 2); const g = new THREE.Matrix4().makeTranslation((lo[0] + hi[0]) / 2 + (th !== 0 ? (i - (n - 1) / 2) * w / n : 0), (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2 + (th === 0 ? (i - (n - 1) / 2) * w / n : 0)).multiply(r); for (const s of P.values()) xform(s, g); members.push({ parts: P, cls: 'pcb', piece: 'board' + i, hidden: true }); }
   }
-  for (const c of members) { finishMember(c); const q = metaP[c.piece]; c.glue = q && q.glue; if (q && q.b && q.b.length) c.boxes = def.meta.mirror ? q.b.map((b) => [-b[0], b[1], b[2], b[3], b[4], b[5], b[6], -b[7], -b[8], b[9]]) : q.b; }
+  for (const c of members) { finishMember(c); const q = metaP[c.piece]; c.glue = q && q.glue; if (q && q.ware) c.ware = q.ware; if (q && q.b && q.b.length) c.boxes = def.meta.mirror ? q.b.map((b) => [-b[0], b[1], b[2], b[3], b[4], b[5], b[6], -b[7], -b[8], b[9]]) : q.b; }
   const tw = members.reduce((s, c) => s + c.area * CLS[c.cls].rho, 0) || 1; for (const c of members) c.w = c.area * CLS[c.cls].rho / tw;
   T = { members, bonds: bondsFor(members) }; TEMPLATES.set(kind, T);
   return T;
@@ -272,7 +275,7 @@ export class DestructionSystem {
     this.bits = new Bits(game);
     this.dirty = new Set(); this.cables = new Cables(game);
     this.queue = [];
-    this.maxFrags = game.isMobile ? 90 : 190;
+    this.maxFrags = game.isMobile ? 90 : 190; this.litter = new Litter(this); this.crowd = 1;
     this.sndT = 0;
     this.sheets = null;      // cloth sheets (sheets.js), set by main
   }
@@ -330,24 +333,24 @@ export class DestructionSystem {
    * blunt, claw, edge, bullet, impact, blast.
    */
   hit(prop, h) {
-    if (!this.on || prop.away || !prop.body.isValid() || prop.paper) return null; if (prop.log) return this.game.flora.hitLog(prop, h); if (prop.car) return prop.car.struck(h); if (prop.carBit) return prop.carBit.struck(h);
+    if (!this.on || prop.away || !prop.body.isValid() || prop.paper) return null; if (prop.hung) { prop.hung = false; const T = this.game.tools; this.game.net.act(() => T.freezeBody(prop.body, false)); } if (prop.log) return this.game.flora.hitLog(prop, h); if (prop.car) return prop.car.struck(h); if (prop.carBit) return prop.carBit.struck(h);
     if (prop.veh || prop.machine) { const n = V().copy(h.dir).negate(), W = { world: V().copy(h.point), wn: n }; this.sparks(W.world, n, 5); this.sound('metal', W.world, 0.5, 1); return null; }
     prop.group.position.copy(prop.body.translation()); prop.group.quaternion.copy(prop.body.rotation());
-    const D = this.structure(prop); if (!D) return null;
+    const D = this.structure(prop); if (!D) return null; prop.took = (prop.took || 0) + (h.mass ? h.mass * h.speed * h.speed / 2 : h.joules ? h.joules * 0.4 : h.energy || 0); // J put into it so far
     const inv = _q.copy(prop.group.quaternion).invert();
     const p = V().copy(h.point).sub(prop.group.position).applyQuaternion(inv).add(D.off), d = V().copy(h.dir).applyQuaternion(inv).normalize();
     if (prop.dev && prop.dev.trays.length) { const E = h.mass ? this.blowEnergy(prop, h) * W0(h) : h.joules ? 2.1 * Math.pow(h.joules, 0.53) : h.energy * W0(h); for (const t of prop.dev.trays) if (t.struck(p, V().copy(h.dir), E, V().copy(h.point), h.tool || 'blunt')) return null; }
     let c = null, at = null, n = null, best = null;
-    const o = p.clone().addScaledVector(d, -0.25);
+    const o = p.clone().addScaledVector(d, -0.25), one = h.member && D.members.includes(h.member) ? h.member : null; if (one && p.distanceTo(one.mid) > one.diag) p.copy(one.mid).addScaledVector(d, -one.diag * 0.4);
     if (h.joules) { h.energy = 2.1 * Math.pow(h.joules, 0.53); h.tool = 'bullet'; } // hurt grows slower than muzzle energy: a fast round spends less of it here
-    if (h.tool !== 'blast') for (const m of D.members) {
+    if (h.tool !== 'blast' && !one) for (const m of D.members) {
       if (!rayBox(o, d, m.lo, m.hi, 0.9)) continue;
       for (const s of m.parts.values()) { const r = M.rayHit(s, o, d, 0.9, best); if (r && r !== best) { best = r; c = m; } }
     }
     if (best && best.t < 0.6) { at = o.clone().addScaledVector(d, best.t); n = best.n; }
     else {
       let bd = Infinity;
-      for (const m of D.members) { if (m.hidden && D.members.length > 1) continue; const q = V(clamp(p.x, m.lo[0], m.hi[0]), clamp(p.y, m.lo[1], m.hi[1]), clamp(p.z, m.lo[2], m.hi[2])), e = q.distanceTo(p); if (e < bd) { bd = e; c = m; } }
+      for (const m of one ? [one] : D.members) { if (m.hidden && D.members.length > 1) continue; const q = V(clamp(p.x, m.lo[0], m.hi[0]), clamp(p.y, m.lo[1], m.hi[1]), clamp(p.z, m.lo[2], m.hi[2])), e = q.distanceTo(p); if (e < bd) { bd = e; c = m; } }
       if (!c) return null;
       bd = Infinity; for (const s of c.parts.values()) { const q = M.closest(s, p); if (q.d < bd) { bd = q.d; at = V().fromArray(s.P, q.i * 3); n = V().fromArray(s.N, q.i * 3); } }
       if (!at) return null; if (n.dot(d) > 0) n.negate();
@@ -418,6 +421,8 @@ export class DestructionSystem {
     if (!(W.prop.dev && W.prop.dev.onHit(m2.piece || null, W2, m2) === true)) { this.strike(m2, W2); this.follow(m2, W2, depth + 1); }
   }
   strike(c, W) {
+    if (whole(c)) { struck(this, c, W); rattle(this, W, c); return; }
+    if (c.ofWare) { W.fly = clamp(Math.sqrt(2 * W.E / GAIN / Math.max(0.03, c.m)) * 0.2, 0.8, 6); W.floor = false; }
     const thin = !W.deep && W.tool !== 'blast' && W.tool !== 'bullet' && (c.cls === 'film' || c.cls === 'lcd' || c.cls === 'cloth' || c.cls === 'glass' || c.cls === 'plastic' || c.cls === 'crt'), full = W.E;
     if (thin) W = { ...W, E: W.E * 0.68 };
     const { E, tool, D } = W; const col = this.colorOf(c.key);
@@ -588,7 +593,7 @@ export class DestructionSystem {
     else if (c.cls === 'ceramic') { this.sound('glass', W.world, 0.6); this.bits.burst('crumb', 14, W.world, W.wn.clone().multiplyScalar(1.6), 1.8, 0.011, this.colorOf(c.key)); }
     else if (c.cls === 'stone') { this.sound('crumble', W.world, 1); this.dustPuff(W, [0.62, 0.6, 0.56], 14); this.bits.burst('crumb', 18, W.world, W.wn.clone().multiplyScalar(2), 2.2, 0.018, this.colorOf(c.key)); }
     else if (c.cls === 'plastic') this.sound('snapplastic', W.world, 0.9);
-    if (c.diag < (glass ? 0.12 : 0.085)) { this.crumble(c, W); return; }
+    if (c.ofWare ? c.diag < 0.035 : c.diag < (glass ? 0.12 : 0.085)) { this.crumble(c, W); return; } if (c.ofWare) n = c.diag < 0.09 ? 4 : 6;
     // enough pieces already: what is broken again goes to bits rather than into still smaller plates
     const many = W.D.members.length, cap2 = this.game.isMobile ? 26 : 40; if (many > cap2 && c.shard) { if (c.diag < 0.3) { this.crumble(c, W); return; } n = 3; } else if (many > cap2) n = Math.min(n, 5);
     if (this.game.isMobile) n = Math.max(4, Math.round(n * 0.55));
@@ -651,13 +656,13 @@ export class DestructionSystem {
   }
 
   /** Swap a member for the pieces it broke into. */
-  replace(c, list, W, keep = 0, loose = false) {
+  replace(c, list, W, keep = 0, loose = false, raw = false) {
     const D = W.D, i = D.members.indexOf(c); if (i < 0) return;
     const made = [], tot = c.area || 1;
     for (const parts of list) {
       let n = 0; for (const s of parts.values()) n += s.n; if (n < 9) continue;
-      const whole = this.islandsOf(parts);
-      for (const p of whole) { const m = finishMember({ parts: p, cls: c.cls, piece: made.length || !c.piece ? (c.piece ? c.piece + '*' : null) : c.piece, glue: c.glue, own: true, id: CID++, dents: [], rips: 0, bent: c.bent }); m.m = Math.max(0.002, c.m * Math.min(1, m.area / tot)); m.hp = toughness(m) * 1.1; m.shard = true; made.push(m); }
+      const solids = raw ? [parts] : this.islandsOf(parts);
+      for (const p of solids) { const m = finishMember({ parts: p, cls: c.cls, piece: made.length || !c.piece ? (c.piece ? c.piece + '*' : null) : c.piece, glue: c.glue, own: true, id: CID++, dents: [], rips: 0, bent: c.bent }); m.m = Math.max(0.002, c.m * Math.min(1, m.area / tot)); m.hp = toughness(m) * 1.1; m.shard = true; if (c.ofWare) { m.ofWare = c.ofWare; m.thin = c.thin; } m.from = W; made.push(m); }
     }
     const sum = made.reduce((s, m) => s + m.m, 0) || 1; for (const m of made) { m.m *= c.m / sum; m.full = m.hp; } deal(c.marks, made); const grit = D.grit || 1, tight = W.tight || 0;
     D.members.splice(i, 1, ...made);
@@ -753,14 +758,14 @@ export class DestructionSystem {
     const lost = list.flatMap((i) => i.ms.map((c) => c.piece).filter(Boolean));
     D.members = main.ms; D.bonds = D.bonds.filter((b) => main.ms.includes(b.a) && main.ms.includes(b.b));
     this.redraw(prop); this.recollide(prop, main.ms); if (prop.sect) prop.sect.lost(main);
-    const E = W ? W.E : 0, sibs = []; let left = prop.sect && W && W.tool === 'blast' ? (this.game.isMobile ? 4 : 8) : this.game.isMobile ? 9 : 18;
+    const E = W ? W.E : 0, sibs = []; let place = 0, left = prop.sect && W && W.tool === 'blast' ? (this.game.isMobile ? 4 : 8) : this.game.isMobile ? 9 : 18;
     for (const I of list) {
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (const c of I.ms) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], c.lo[k]); hi[k] = Math.max(hi[k], c.hi[k]); }
       const o = V((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2), wp = o.clone().sub(D.off).applyQuaternion(prop.group.quaternion).add(prop.group.position), diag = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
       const r = wp.clone().sub(com), v = V(lv.x + av.y * r.z - av.z * r.y, lv.y + av.z * r.x - av.x * r.z, lv.z + av.x * r.y - av.y * r.x);
-      if (W) { const near = 1 / (1 + (wp.distanceTo(W.world) / 0.3) ** 2), s = Math.min(W.tool === 'blast' ? 13 : 6.5, Math.sqrt(0.24 * E / Math.max(0.05, I.m))) * (0.2 + 0.8 * near); const away = wp.clone().sub(W.world).normalize(); v.addScaledVector(W.wdir, s * 0.62).addScaledVector(away, s * 0.5).add(_w.set(rand(-0.4, 0.4), rand(0, 0.8), rand(-0.4, 0.4))); }
-      if (diag < 0.06 || left-- <= 0) { this.toBits(I.ms, wp, v); continue; }
-      const f = this.fragment(prop, I.ms, { lo, hi, o, wp, v, av, m: I.m, diag }); if (prop.wreck || prop.sect || prop.debris) { this.game.wrecks.born(f, prop, sibs); sibs.push(f); } else { this.hang(prop, f, { ms: I.ms, m: I.m, o }, main, torn, W, diag); const K = this.game.wrecks; K.apart(f, prop); for (const q of sibs) K.apart(f, q); sibs.push(f); }
+      const Wc = I.ms[0].ofWare && I.ms[0].from; if (Wc && Wc.fly) { parting(Wc, wp, com, v, I.m); if (scatter(this, prop, I, wp, v, Wc, place)) continue; place++; left++; } else if (whole(I.ms[0])) { v.x += rand(-0.35, 0.35); v.y += rand(0, 0.5); v.z += rand(-0.35, 0.35); if (W && W.tool === 'blast') v.addScaledVector(wp.clone().sub(W.world).normalize(), 6); } else if (W) { const near = 1 / (1 + (wp.distanceTo(W.world) / 0.3) ** 2), s = Math.min(W.tool === 'blast' ? 13 : 6.5, Math.sqrt(0.24 * E / Math.max(0.05, I.m))) * (0.2 + 0.8 * near); const away = wp.clone().sub(W.world).normalize(); v.addScaledVector(W.wdir, s * 0.62).addScaledVector(away, s * 0.5).add(_w.set(rand(-0.4, 0.4), rand(0, 0.8), rand(-0.4, 0.4))); }
+      if (!I.ms.some((c) => c.ware || c.ofWare) && (diag < 0.06 || left-- <= 0)) { this.toBits(I.ms, wp, v); continue; }
+      const f = this.fragment(prop, I.ms, { lo, hi, o, wp, v, av, m: I.m, diag }); if (prop.wreck || prop.sect || prop.debris) { this.game.wrecks.born(f, prop, sibs); sibs.push(f); } else { this.hang(prop, f, { ms: I.ms, m: I.m, o }, main, torn, W, diag); const K = this.game.wrecks; if (!(I.ms.every((c) => c.ware || c.ofWare) && main.ms.some((c) => !c.ware && !c.ofWare))) K.apart(f, prop); for (const q of sibs) K.apart(f, q); sibs.push(f); }
     }
     if (prop.dev) prop.dev.onBreak(lost, main.ms.map((c) => c.piece).filter(Boolean));
     this.game.tools.reapply?.(prop);
@@ -844,7 +849,7 @@ export class DestructionSystem {
     f.custom = prop.custom; f.tint = prop.tint; f.matOverride = prop.matOverride; f.fragBorn = f.brokeAt = this.game.simTime; f.diag = I.diag;
     f.kin = prop.kin ||= { t: this.game.simTime, n: 0, till: 0, was: 0 };
     f.dmg = { members: ms, bonds: this.allBonds(prop, set), off: I.o, changed: false, split: false, full: I.m };
-    f.skin = prop.skin; this.redraw(f); return f;
+    f.skin = prop.skin; f.shards = ms.every((c) => c.ofWare); this.redraw(f); return f;
   }
   allBonds(prop, set) { return (prop._bondsAll || []).filter((b) => b.hp > 0 && set.has(b.a) && set.has(b.b)); }
   /** Old loose scraps make room for new ones; the smallest and oldest go first. */
@@ -868,6 +873,7 @@ export class DestructionSystem {
     if (other && other.car && other.car.isLift && !prop.car && Math.abs(other.car.v || 0) < 2.2) return; if (prop.lifted && this.game.simTime - prop.lifted < 0.4 && !prop.car) { const v = prop.body.linvel(); if (v.x * v.x + v.y * v.y + v.z * v.z < 4 && J / prop.body.mass() < 3) return; } // forks lift, they do not hit
     if (prop.car) { prop.car.knocked(other, J, point, dir); return; } if (prop.carBit) { const E = J * J / (2 * Math.max(1, prop.body.mass())) * 0.6; if (E > 12 && this.game.simTime > (prop.knockT || 0)) { prop.knockT = this.game.simTime + 0.25; prop.carBit.struck({ point, dir, energy: Math.min(700, E), tool: 'impact' }); } return; }
     if (prop.veh || prop.machine || (prop.wreck && !(prop.wreck === 'car' && other && other.body.mass() < 300))) return;
+    if (prop.china === undefined) prop.china = prop.dmg ? prop.dmg.members.some(whole) : Object.values((assetDef(prop.kind) || { meta: {} }).meta.pieces || {}).some((q) => q.ware); if (prop.china && knocked(this, prop, other, J, point, dir)) return;
     if (prop.sect && prop.still) { if (this.game.simTime < (prop.knockT || 0)) return; prop.knockT = this.game.simTime + 0.8; }
     if (prop.debris || prop.sect) { if (this.game.simTime < (this.airT || 0)) return; this.airT = this.game.simTime + (this.game.isMobile ? 0.2 : 0.1); }
     if (prop.debris) { if (this.game.simTime < prop.debris || (prop.spd || 0) < 1.6) return; prop.debris = this.game.simTime + 0.9; } // scraps of a wreck clatter down in their dozens: a few dents say enough
@@ -900,14 +906,15 @@ export class DestructionSystem {
   update(dt) {
     // heavy work is spread over frames so a big smash does not stall the game
     let n = this.game.isMobile ? 3 : 7; const t0 = performance.now(), most = 6;
-    while (this.queue.length && n-- > 0 && performance.now() - t0 < most) { const q = this.queue.shift(); if (this.game.map.props.includes(q.prop) && q.prop.body.isValid()) this.hit(q.prop, q.h); }
+    while (this.queue.length && n-- > 0 && performance.now() - t0 < most) { const q = this.queue.shift(); if (q.ware) { this.crowd = Math.max(this.crowd * 0.98, 1 + this.queue.reduce((s, x) => s + (x.ware ? 1 : 0), 0)); if (!whole(q.ware)) continue; if (!q.prop.dmg || !q.prop.dmg.members.includes(q.ware)) { q.prop = this.game.map.props.find((p) => p.dmg && p.dmg.members.includes(q.ware)); if (!q.prop) continue; } q.h.member = q.ware; } else this.crowd = Math.max(1, this.crowd - 1);
+      if (this.game.map.props.includes(q.prop) && q.prop.body.isValid()) this.hit(q.prop, q.h); }
     if (this.queue.length > 60) this.queue.splice(0, this.queue.length - 60);
     this.rescue();
     n = this.game.isMobile ? 2 : 4;
     for (const p of [...this.dirty]) { if (n-- <= 0 || performance.now() - t0 > most * 1.6) break; this.dirty.delete(p); if (p.dmg) { p._bondsAll = p.dmg.bonds; this.commit(p); p._bondsAll = null; } }
-    this.bits.update(dt); this.cables.update();
+    this.bits.update(dt); this.cables.update(); this.litter.update(dt);
   }
-  clear() { this.cables.clear(); this.bits.clear(); this.airT = 0; this.queue.length = 0; this.dirty.clear(); }
+  clear() { this.cables.clear(); this.bits.clear(); this.litter.clean(); this.airT = 0; this.queue.length = 0; this.dirty.clear(); }
 
   /* ---------------------------------------- effects ------------------------------------------ */
 
