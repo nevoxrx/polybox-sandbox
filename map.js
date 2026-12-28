@@ -581,7 +581,7 @@ export class DecalSystem {
   }
   /** Register every face of a static axis-aligned box as paintable. */
   registerBox(cx, cy, cz, hx, hy, hz) {
-    const c = new THREE.Vector3(cx, cy, cz);
+    const made = [], c = new THREE.Vector3(cx, cy, cz);
     const h = [hx, hy, hz];
     for (let axis = 0; axis < 3; axis++) {
       for (const sign of [1, -1]) {
@@ -591,9 +591,15 @@ export class DecalSystem {
         const cu = c.dot(s.u), cv = c.dot(s.v);
         const eu = Math.abs(s.u.x) * hx + Math.abs(s.u.y) * hy + Math.abs(s.u.z) * hz;
         const ev = Math.abs(s.v.x) * hx + Math.abs(s.v.y) * hy + Math.abs(s.v.z) * hz;
-        s.rects.push([cu - eu, cv - ev, cu + eu, cv + ev]);
+        const r = [cu - eu, cv - ev, cu + eu, cv + ev]; s.rects.push(r); made.push([s, r]);
       }
     }
+    return made;
+  }
+  /** Surfaces that are taken away again (what registerBox gave back), and whatever was painted on them. */
+  unregister(list) {
+    const T = this.T, seen = new Set(); for (const [s, r] of list) { const i = s.rects.indexOf(r); if (i >= 0) s.rects.splice(i, 1); seen.add(s); }
+    for (const s of seen) { for (const t of [...s.tiles.values()]) { const u = t.i * T, v = t.j * T; if (s.rects.some((q) => q[2] > u && q[0] < u + T && q[3] > v && q[1] < v + T)) continue; s.tiles.delete(t.key); this.group.remove(t.mesh); t.tex.dispose(); t.mesh.material.dispose(); this.dirty.delete(t); const i = this.tiles.indexOf(t); if (i >= 0) this.tiles.splice(i, 1); } if (!s.rects.length) this.surfaces.delete(s.key); }
   }
   /** Find the registered surface that a hit point + normal lies on. */
   surfaceAt(point, normal) {

@@ -848,6 +848,7 @@ export class WeaponSystem {
       ray.origin.x = origin.x; ray.origin.y = origin.y; ray.origin.z = origin.z;
       ray.dir.x = dir.x; ray.dir.y = dir.y; ray.dir.z = dir.z;
       let hit = g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider);
+      if (g.map.folk && g.map.folk.pierce) hit = g.map.folk.pierce(origin, dir, hit, () => g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider)); // a pane of glass does not stop it
       if (g.stock && g.stock.ray(origin, dir, hit ? hit.timeOfImpact ?? hit.toi : 400)) hit = g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider);
       if (g.crowd && g.crowd.on && g.crowd.shot(origin, dir, hit ? hit.timeOfImpact ?? hit.toi : 400)) hit = g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider);
       if (g.map.folk && g.map.folk.shot(origin, dir, hit ? hit.timeOfImpact ?? hit.toi : 400)) hit = g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider);
@@ -980,6 +981,7 @@ export class WeaponSystem {
       return;
     }
     if (info.type === 'static' && info.tree) { this.impactFX(h.point, h.normal, h.dir, info.surface); g.flora.struck(info.tree, h.point, h.dir, muzzleEnergy(d), 'bullet'); return; }
+    if (info.run !== undefined && g.map.folk && g.map.folk.window && g.map.folk.window(info, h.point, h.dir)) { this.impactFX(h.point, h.normal, h.dir, 'glass'); return; }
     if (info.type === 'static') {
       this.bulletHole(h.point, h.normal, info.surface);
       this.impactFX(h.point, h.normal, h.dir, info.surface);
@@ -1482,7 +1484,7 @@ export class WeaponSystem {
   strike() {
     const g = this.game, d = this.def, cam = g.camera, o = cam.getWorldPosition(new THREE.Vector3()), f = cam.getWorldDirection(new THREE.Vector3()), r = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion), u = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion), ray = this.raycastRay;
     g.net.swing(this.cur); const k = this.power ?? 1, k2 = k * k, way = this.sw ? (Math.abs(this.sw.x) > Math.abs(this.sw.y) ? 'side' : this.sw.y > 0 ? 'over' : 'up') : null;
-    let best = null;
+    let best = null; if (g.map.folk && g.map.folk.swing) g.map.folk.swing(o, f, d.reach);
     for (const [a, b] of [[0, 0], [0.09, 0], [-0.09, 0], [0, -0.10], [0, 0.10], [0.18, -0.05], [-0.18, -0.05], [0, -0.22], [0.3, 0], [-0.3, 0]]) {
       const v = f.clone().addScaledVector(r, a).addScaledVector(u, b).normalize(); ray.origin.x = o.x; ray.origin.y = o.y; ray.origin.z = o.z; ray.dir.x = v.x; ray.dir.y = v.y; ray.dir.z = v.z;
       const h = g.world.castRayAndGetNormal(ray, d.reach, true, undefined, this.rayGroups, g.player.collider); if (!h) continue;
@@ -1507,6 +1509,7 @@ export class WeaponSystem {
       const b = info.prop && info.prop.body; if (b && b.isValid() && b.isDynamic()) { const J = foot ? Math.min(o.m, b.mass()) * o.v * 0.55 : Math.min(o.m, b.mass()) * k * 3; b.applyImpulseAtPoint({ x: sweep.x * J + dir.x * J * 0.3, y: sweep.y * J, z: sweep.z * J + dir.z * J * 0.3 }, { x: point.x, y: point.y, z: point.z }, true); }
       if (foot && info.npc && g.friends) g.friends.nudged(info.npc, dir); if (g.destruction) g.destruction.sound(info.type === 'npc' ? 'cloth' : info.surface === 'metal' ? 'metal' : info.surface === 'glass' ? 'glasstap' : foot ? 'rubber' : 'stone', point, 0.12 + k * 0.5); return;
     }
+    if (info.pane && g.map.folk && g.map.folk.struck && g.map.folk.struck(info, point, dir)) return;
     if (info.type === 'npc' || info.type === 'ragdoll') {
       const ed = info.npc && info.npc.nonliving;
       g.characters.onBulletHit(info, { point, dir, normal, impulse: o.impulse * k, power: ed ? 0 : (foot ? 0.45 : 0.75) * Math.min(1, k), damage: ed ? 0 : o.damage * Math.min(1.35, k2), blunt: !claw, edge: !!(o.edge || claw), foot, sweep });

@@ -32,6 +32,7 @@ import { Waterpark } from './waterpark.js';
 import { openStock } from './stock.js';
 import { Warehouse } from './warehouse.js';
 import { Rail } from './rail.js';
+import { City } from './city.js';
 import { Ordnance } from './airarm.js';
 import './aircab.js';
 import './cargo.js';
@@ -412,6 +413,10 @@ async function boot() {
 
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   if ('numSolverIterations' in world) world.numSolverIterations = 8;
+  // A ray without a direction (or from nowhere) stops the engine for good, so it hits nothing instead.
+  { const ok = (r) => { const d = r.dir, o = r.origin, n = d.x * d.x + d.y * d.y + d.z * d.z; return n > 1e-12 && n < 1e12 && Math.abs(o.x) + Math.abs(o.y) + Math.abs(o.z) < 1e7; }; for (const [P, names, none] of [[RAPIER.World.prototype, ['castRay', 'castRayAndGetNormal', 'intersectionsWithRay'], null], [RAPIER.Collider.prototype, ['castRay', 'castRayAndGetNormal', 'intersectsRay'], null]]) for (const k of names) { const f = P[k]; if (!f || f.safe) continue; P[k] = function (r, ...a) { return ok(r) ? f.call(this, r, ...a) : k === 'castRay' && P === RAPIER.Collider.prototype ? -1 : k === 'intersectsRay' ? false : none; }; P[k].safe = true; } }
+  // A shape that is put on a switched-off body has to be switched off too: the engine would push some other body with its forces.
+  { const make = world.createCollider.bind(world); world.createCollider = (d, b) => { const c = make(d, b); if (b && !b.isEnabled()) { c.setEnabled(false); (b.late ||= []).push(c); } return c; }; }
   // Ragdoll self-contacts: arms skip their own torso/head (prevents limbs wedged under the
   // body from being pumped full of energy); every other pair resolves normally.
   const eventQueue = new RAPIER.EventQueue(true);
@@ -458,7 +463,7 @@ async function boot() {
   setLoad(0.3, 'Building dev courtyard');
   game.map = buildMap(game);
   game.yard = new Yard(game);
-  game.snow = new Snow(game); game.vehicles = new VehicleSystem(game); game.ride = new Ride(game); game.fires = new Fires(game); game.airport = new Airport(game); game.places = [Harbour, Dishes, Polar, Neon, Mall, Station, Volcano, Waterpark, Warehouse, Rail].map((P) => new P(game)); game.ordnance = new Ordnance(game); game.airsnd = new AirSound(game); game.air = new Air(game); game.pilot = new Pilot(game); game.flora = new Flora(game); game.tracks = new Tracks(game); const floraReady = game.flora.load().catch((e) => console.warn('No trees', e));
+  game.snow = new Snow(game); game.vehicles = new VehicleSystem(game); game.ride = new Ride(game); game.fires = new Fires(game); game.airport = new Airport(game); game.places = [Harbour, Dishes, Polar, Neon, Mall, Station, Volcano, Waterpark, Warehouse, Rail, City].map((P) => new P(game)); game.ordnance = new Ordnance(game); game.airsnd = new AirSound(game); game.air = new Air(game); game.pilot = new Pilot(game); game.flora = new Flora(game); game.tracks = new Tracks(game); const floraReady = game.flora.load().catch((e) => console.warn('No trees', e));
   let shakeK = 0, shakeT = 0; game.shake = (k) => { shakeK = Math.min(3, Math.max(shakeK, k)); }; game.shakeCam = (dt) => { if (shakeK < 0.01) return; shakeT += dt * 38; shakeK *= Math.exp(-dt * 2.6); camera.rotation.x += Math.sin(shakeT * 1.13) * 0.012 * shakeK; camera.rotation.y += Math.sin(shakeT * 0.91 + 2) * 0.010 * shakeK; camera.rotation.z += Math.sin(shakeT * 0.77 + 1) * 0.014 * shakeK; };
   // a parachute: opens a moment after leaving the aircraft and swings the player down gently
   let canopy = null; game.chute = (at, v) => { const p = player.position; game.nudge(at.x - p.x, at.y - p.y, at.z - p.z); player.velocity.copy(v); player.grounded = false; player.chute = 0.001; if (!canopy) { const m = new THREE.MeshStandardMaterial({ color: '#d8703a', side: THREE.DoubleSide, roughness: 0.9 }), g = new THREE.SphereGeometry(3.4, 18, 7, 0, 6.2832, 0, 1.25), L = []; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.2832; L.push(0, -5.2, 0, Math.cos(a) * 3.2, 1.1, Math.sin(a) * 3.2); } canopy = new THREE.Group(); canopy.add(new THREE.Mesh(g, m), new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(L, 3)), new THREE.LineBasicMaterial({ color: '#e8e4d8' }))); canopy.traverse((o) => { o.castShadow = true; }); scene.add(canopy); } };
@@ -1381,6 +1386,7 @@ async function boot() {
   await intro; if (!QUICK) await main.ready;
   $('loading').classList.add('done');
   setMode(QUICK ? 'start' : 'main');
+  { let a = null; try { a = sessionStorage.getItem('again'); sessionStorage.removeItem('again'); } catch { /* a private window */ } if (a && (a === 'grid' || (game.map.makers && game.map.makers[a]))) main.h.onPlay(a); } // back to where the physics stopped
   // sixty-seven more appliances and the warehouse goods come in the background, so nobody waits for them
   game.more = () => game.moreP ||= (async () => { const rest = () => new Promise((r) => setTimeout(r, 60)); await loadMoreAssets('./assetsdata8.js'); await rest(); await loadMoreAssets('./assetsdata9.js'); await rest(); await openStock(); if (game.menu && game.menu.catList) game.menu.renderLeft(); await game.finder.restore(); return true; })().catch((e) => { console.warn('more props', e && e.message); game.moreP = null; return false; });
   if (!QUICK) setTimeout(() => game.more(), isMobile ? 1500 : 500);
@@ -1449,7 +1455,14 @@ async function boot() {
 
   /** Advance the world: fixed-size physics steps, then the characters that follow their bodies. */
   const nothing = () => {};
+  /** The physics engine has stopped for good. Nobody should be left with a frozen picture: say so and offer the way back. */
+  function halt(e) {
+    if (game.halted) return; game.halted = true; console.error('The physics engine stopped', e); try { if (game.net.on) game.net.leave(); } catch { /* it goes with the page */ } try { document.exitPointerLock(); } catch { /* there was none */ }
+    const d = document.createElement('div'), p = document.createElement('p'), b = document.createElement('button'); d.id = 'halted'; d.style.cssText = 'position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:rgba(10,12,16,.86);color:#fff;font:600 17px/1.45 system-ui,sans-serif;text-align:center'; p.style.margin = '0'; p.textContent = 'Too much was squeezed together at once and the physics engine stopped.'; b.style.cssText = 'padding:14px 26px;border:0;border-radius:10px;background:#f08a24;color:#111;font:700 17px system-ui,sans-serif'; b.textContent = 'Load the map again';
+    b.addEventListener('click', () => { try { sessionStorage.setItem('again', game.map.id); } catch { /* then the menu opens */ } location.reload(); }); d.append(p, b); document.body.append(d);
+  }
   function simulate(simDt) {
+    if (game.halted) return;
     const steps = Math.max(1, Math.ceil(simDt / (1 / 60) - 1e-6));
     const h = Math.max(1e-4, simDt / steps);
     world.timestep = h;
@@ -1461,8 +1474,8 @@ async function boot() {
       game.carry.prePhysics(h);
       game.flora.before(h); game.vehicles.prePhysics(h); game.ordnance.step(h); game.fires.step(h); if (game.map.lava) game.map.lava.step(h); if (game.map.rail) game.map.rail.step(h);
       waterStep(game, h); game.net.step(h);
-      beforeStep(); game.wrecks.before();
-      world.step(eventQueue, physicsHooks);
+      beforeStep(); game.wrecks.before(); game.destruction.limits();
+      try { world.step(eventQueue, physicsHooks); } catch (e) { halt(e); return; }
       game.wrecks.after(h); game.vehicles.after(h); afterStep(h);
       drainImpacts(h);
       game.tools.updateWelds();
@@ -1490,7 +1503,7 @@ async function boot() {
   const slowEl = $('slowmo');
   const xh = $('xhair'), showCross = () => document.body.classList.toggle('no-cross', settings.crosshair === false); showCross();
   function frame(now) {
-    requestAnimationFrame(frame); if (!game.perf.pace(now)) return; const t0 = performance.now();
+    if (game.halted) return; requestAnimationFrame(frame); if (!game.perf.pace(now)) return; const t0 = performance.now();
     const rawDt = Math.max(0, (now - last) / 1000);
     const dt = Math.min(game.perf.slow ? 1 / 30 : 0.05, rawDt);
     last = now;

@@ -46,7 +46,7 @@ export class CarSystem {
 
   prePhysics(h) {
     const g = this.game, act = this.act = []; this.np = 0; this.tick = (this.tick || 0) + 1; this.others.clear(); this.h = h; for (let i = this.torn.length - 1; i >= 0; i--) if (this.torn[i][1] < g.simTime) { this.torn[i][0].tornFrom = null; this.torn.splice(i, 1); } this.tools(h);
-    const on = (c) => { if (c.rail && c.body.isValid() && c !== this.quietRail) c.rail.free(true); if (act.includes(c) || !c.body.isValid() || !c.body.isDynamic() || c.prop.frozen) return false; c.solved = true; act.push(c); c.begin(h); return true; };
+    const on = (c) => { if (c.rail && c.body.isValid() && c !== this.quietRail) c.rail.free(true); if (act.includes(c) || !c.body.isValid() || !c.body.isEnabled() || !c.body.isDynamic() || c.prop.frozen) return false; c.solved = true; act.push(c); c.begin(h); return true; };
     for (const c of this.list) { c.solved = false; c.rows.length = 0; } if (g.airport && g.airport.traffic) g.airport.traffic.step(h); if (g.fail) g.fail.step(h); for (const c of this.list) if (c.rail) continue; else if (!c.body.isSleeping() || c === this.driving) on(c); else if ((c.look = (c.look || rand(0, 0.5)) - h) < 0) { c.look = 0.5; if (!c.isAir && this.unsettled(c)) { c.wakeUp(); on(c); } }
     // a car that is touched hard enough joins in; one that is merely leaned on stays asleep and acts as a wall
     for (let i = 0; i < act.length && i < 24; i++) { const c = act[i], S = c.st, sp = Math.hypot(S[0], S[1] - c.gh, S[2]) + Math.hypot(S[3], S[4], S[5]); for (const r of c.rows) if (r.oc && !r.oc.solved && r.pen > -0.02 && ((sp > 0.12 && !(c.calm > 0.6)) || c === this.driving)) { r.oc.wakeUp(); on(r.oc); } }

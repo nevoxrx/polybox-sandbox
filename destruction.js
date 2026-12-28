@@ -330,7 +330,7 @@ export class DestructionSystem {
    * blunt, claw, edge, bullet, impact, blast.
    */
   hit(prop, h) {
-    if (!this.on || !prop.body.isValid() || prop.paper) return null; if (prop.log) return this.game.flora.hitLog(prop, h); if (prop.car) return prop.car.struck(h); if (prop.carBit) return prop.carBit.struck(h);
+    if (!this.on || prop.away || !prop.body.isValid() || prop.paper) return null; if (prop.log) return this.game.flora.hitLog(prop, h); if (prop.car) return prop.car.struck(h); if (prop.carBit) return prop.carBit.struck(h);
     if (prop.veh || prop.machine) { const n = V().copy(h.dir).negate(), W = { world: V().copy(h.point), wn: n }; this.sparks(W.world, n, 5); this.sound('metal', W.world, 0.5, 1); return null; }
     prop.group.position.copy(prop.body.translation()); prop.group.quaternion.copy(prop.body.rotation());
     const D = this.structure(prop); if (!D) return null;
@@ -842,6 +842,7 @@ export class DestructionSystem {
     const D = prop.dmg, set = new Set(ms), big = [...ms].sort((a, b) => b.area - a.area)[0], C = CLS[big.cls];
     const half = [0, 1, 2].map((k) => (I.hi[k] - I.lo[k]) / 2), f = this.game.map.addFragment({ from: prop, descs: this.collidersOf(ms, I.o), mass: Math.max(0.02, I.m), phys: C.phys, pos: I.wp, quat: prop.group.quaternion, lin: I.v, ang: V(I.av.x + rand(-3, 3), I.av.y + rand(-3, 3), I.av.z + rand(-3, 3)), size: V(half[0] * 2, half[1] * 2, half[2] * 2) });
     f.custom = prop.custom; f.tint = prop.tint; f.matOverride = prop.matOverride; f.fragBorn = f.brokeAt = this.game.simTime; f.diag = I.diag;
+    f.kin = prop.kin ||= { t: this.game.simTime, n: 0, till: 0, was: 0 };
     f.dmg = { members: ms, bonds: this.allBonds(prop, set), off: I.o, changed: false, split: false, full: I.m };
     f.skin = prop.skin; this.redraw(f); return f;
   }
@@ -854,9 +855,16 @@ export class DestructionSystem {
 
   /* ---------------------------------------- knocks, blasts, bullets --------------------------- */
 
+  /** Splinters wedged into each other push and knock for ever: after a while they only lie there, until somebody really hits them. */
+  jammed(p) { const now = this.game.simTime, k = p.kin ||= { t: now, n: 0, till: 0, was: 0 }; if (now < k.till) { const b = p.body, v = b.linvel(), w = b.angvel(); b.setLinvel({ x: v.x * 0.5, y: Math.min(v.y, 0.5), z: v.z * 0.5 }, false); b.setAngvel({ x: w.x * 0.4, y: w.y * 0.4, z: w.z * 0.4 }, false); return true; } if (now - k.t > 2.5) { k.t = now; k.n = 0; } if (++k.n > 36) { k.n = 0; k.till = ++k.was > 2 ? 1e12 : now + 5; } return false; }
+  /** A loose piece squeezed between heavy things is spun faster and faster until it shoots out of the world, and the engine does not survive that. */
+  limits() {
+    const g = this.game; for (const p of g.map.props) { if (!p.frag || p.away) continue; const b = p.body; if (!b.isValid() || b.isSleeping()) continue; const w = b.angvel(), v = b.linvel(), W = w.x * w.x + w.y * w.y + w.z * w.z, S = v.x * v.x + v.y * v.y + v.z * v.z; if (W < 14400 && S < 160000) { if (p.hot) p.hot *= 0.995; continue; } const a = W < 14400 ? 1 : 120 / Math.sqrt(W) || 0, q = S < 160000 ? 1 : 400 / Math.sqrt(S) || 0, z = (x, k) => (Number.isFinite(x) ? x * k : 0); b.setAngvel({ x: z(w.x, a), y: z(w.y, a), z: z(w.z, a) }, true); b.setLinvel({ x: z(v.x, q), y: z(v.y, q), z: z(v.z, q) }, true); p.hot = (p.hot || 0) + 1; if (p.hot > 25 && !p.meek) { p.meek = true; for (const c of p.cols || [p.col]) if (c && c.isValid()) c.setCollisionGroups(igroups(GROUP.DEBRIS, GROUP.STATIC)); } }
+    for (const c of g.vehicles.cars.list) { const b = c.body; if (!b.isValid() || !b.isDynamic() || b.isSleeping()) continue; const w = b.angvel(), W = w.x * w.x + w.y * w.y + w.z * w.z; if (W < 3600) continue; const a = 60 / Math.sqrt(W) || 0; b.setAngvel({ x: w.x * a || 0, y: w.y * a || 0, z: w.z * a || 0 }, true); }
+  }
   /** Two things collided. J is the impulse (N s), point/dir in world space (dir points into `prop`). */
   onKnock(prop, other, J, point, dir) {
-    if (!this.on || this.game.simTime - (prop.born || 0) < 0.35 || this.game.simTime - (prop.brokeAt === undefined ? -9 : prop.brokeAt) < 0.3 || prop.paper) return;
+    if (!this.on || prop.away || this.game.simTime - (prop.born || 0) < 0.35 || this.game.simTime - (prop.brokeAt === undefined ? -9 : prop.brokeAt) < 0.3 || prop.paper) return;
     if (other && other.car && other.car.isLift && !prop.car && Math.abs(other.car.v || 0) < 2.2) return; if (prop.lifted && this.game.simTime - prop.lifted < 0.4 && !prop.car) { const v = prop.body.linvel(); if (v.x * v.x + v.y * v.y + v.z * v.z < 4 && J / prop.body.mass() < 3) return; } // forks lift, they do not hit
     if (prop.car) { prop.car.knocked(other, J, point, dir); return; } if (prop.carBit) { const E = J * J / (2 * Math.max(1, prop.body.mass())) * 0.6; if (E > 12 && this.game.simTime > (prop.knockT || 0)) { prop.knockT = this.game.simTime + 0.25; prop.carBit.struck({ point, dir, energy: Math.min(700, E), tool: 'impact' }); } return; }
     if (prop.veh || prop.machine || (prop.wreck && !(prop.wreck === 'car' && other && other.body.mass() < 300))) return;
@@ -866,13 +874,13 @@ export class DestructionSystem {
     const m = prop.fixedMass && prop.still ? 900 : prop.body.mass(), made = !prop.sect && !prop.wreck && this.gadget(prop), dv = J / Math.max(0.02, m) / (made ? 1.25 : 1), om = other && !other.still && !other.veh ? other.body.mass() : 1e9, C = CLS[this.softest(prop)] || CLS.wood;
     if (dv < C.dv && J / Math.max(0.02, Math.min(m, om)) / (made ? 1.25 : 1) < C.dv) return;
     const E = Math.min(2600, J * J / (2 * Math.max(0.05, Math.min(m, om * 1.5)))) * (other ? 0.6 : 0.8);
-    if (E < 3) return;
+    if (E < 3) return; if (prop.frag && this.jammed(prop)) return;
     this.queue.push({ prop, h: { point, dir, energy: E * GAIN * (made ? 0.42 : 0.7), tool: 'impact' } });
     if (prop.dev && !prop.dev.onTray(point)) prop.dev.onKnock(E);
   }
   softest(prop) { if (prop.soft) return prop.soft; const D = prop.dmg || (assetDef(prop.kind) && template(prop.kind, assetDef(prop.kind))); if (!D) return 'wood'; let b = 'rubber', v = 99; for (const c of D.members) if (!c.hidden && c.area > 0.02 && CLS[c.cls].dv < v) { v = CLS[c.cls].dv; b = c.cls; } if (!prop.dmg) prop.soft = b; return b; }
   blast(prop, pos, power, radius) {
-    if (!this.on || prop.meta?.explosive || prop.veh || prop.machine || prop.carBit || prop.log) return; if (prop.car) { prop.car.blown(pos, power, radius); return; } if (prop.sect && prop.still) { this.game.yard.blast(prop, pos, power, radius); return; } const t = V().copy(prop.body.translation()), d = Math.max(0.2, t.distanceTo(pos) - (prop.size ? prop.size.length() * 0.25 : 0.2)); if (d > radius) return;
+    if (!this.on || prop.away || prop.meta?.explosive || prop.veh || prop.machine || prop.carBit || prop.log) return; if (prop.car) { prop.car.blown(pos, power, radius); return; } if (prop.sect && prop.still) { this.game.yard.blast(prop, pos, power, radius); return; } const t = V().copy(prop.body.translation()), d = Math.max(0.2, t.distanceTo(pos) - (prop.size ? prop.size.length() * 0.25 : 0.2)); if (d > radius) return;
     const E = power * 2600 * (1 - d / radius) ** 2 / (0.4 + d); if (E < 25) return; const dir = t.clone().sub(pos).normalize();
     for (let i = 0; i < (E > 500 ? 3 : 1); i++) this.queue.push({ prop, h: { point: t.clone().addScaledVector(dir, -0.4).add(V(rand(-0.3, 0.3), rand(-0.3, 0.3), rand(-0.3, 0.3)).multiplyScalar(prop.size ? prop.size.length() * 0.5 : 0.3)), dir, energy: E / (i + 1), tool: i ? 'impact' : 'blast' } });
   }

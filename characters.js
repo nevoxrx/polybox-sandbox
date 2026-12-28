@@ -2101,12 +2101,12 @@ export class CharacterManager {
     return !!n;
   }
   prePhysics(dt) {
-    for (const n of this.npcs) if (n.alive) n.prePhysics(dt); else if (n.rise) n.risePhysics(dt);
+    for (const n of this.npcs) if (n.away) continue; else if (n.alive) n.prePhysics(dt); else if (n.rise) n.risePhysics(dt);
   }
   update(dt) {
     if (this.needCull) this.cull();
     const me = this.game.player, net = this.game.net; for (const n of this.npcs) {
-      const eye = net.on && net.eyes(n); if (eye) { this.game.player = eye; try { n.updateAlive(dt); } finally { this.game.player = me; } continue; }
+      if (n.away) continue; const eye = net.on && net.eyes(n); if (eye) { this.game.player = eye; try { n.updateAlive(dt); } finally { this.game.player = me; } continue; }
       if (n.alive) n.updateAlive(dt);
       else if (n.ragdoll) n.updateRagdoll(dt);
     }

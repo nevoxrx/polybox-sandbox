@@ -144,6 +144,13 @@ function coarse(M, step = 0) {
   return (F[step] = new THREE.BufferAttribute(new src.constructor(out), 1));
 }
 
+/** A vehicle as one plain shape with its colours in the corners, for drawing many of them at once. The paint itself is left to each one. */
+export function plainCar(M, step = 1) {
+  const src = coarse(M, step).array, gl = M.glass.array, P = M.at.position.array, N = M.at.normal.array, I = M.at.aInfo.array, h = M.h, over = { paint2: h.paint2 || null, accent: h.accent, ...(h.pal || {}) }, C = SLOT.map((s) => { const [d, r, m] = PAL[s], c = new THREE.Color(over[s] || d); return [c.r, c.g, c.b, r, m]; }), map = new Map(), pos = [], nor = [], col = [], mat = [], idx = [], solid = !h.livery && !h.paint2;
+  const put = (v) => { let i = map.get(v); if (i === undefined) { i = pos.length / 3; map.set(v, i); const s = I[v * 2], c = C[s]; pos.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); nor.push(N[v * 3] / 127, N[v * 3 + 1] / 127, N[v * 3 + 2] / 127); if (s === SI.glass) col.push(0.03, 0.045, 0.05); else col.push(c[0], c[1], c[2]); mat.push(s === 0 || (s === 1 && solid) ? 1 : 0, s === SI.glass ? 0.12 : c[3], c[4] * 0.6); } return i; };
+  for (let i = 0; i < src.length; i++) idx.push(put(src[i])); for (let i = 0; i < gl.length; i++) idx.push(put(gl[i])); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aM', new THREE.Float32BufferAttribute(mat, 3)); g.setIndex(idx); return g;
+}
+
 /** One of each kind of vehicle paint, glass and shadow, so their shaders can be prepared before the first vehicle appears. */
 export const skinMats = () => [false, true].flatMap((air) => [hook(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }), {}, 'solid', air), hook(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.42, depthWrite: false }), {}, 'glass', air)]);
 

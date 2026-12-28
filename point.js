@@ -51,6 +51,7 @@ const PLACE = {
   mall: ['the old mall. Nobody has shopped here for years', 'I would have to look through the hole in the roof.', 'In the back of the old shoe shop'],
   station: ['the underground station. The water got in and never left', 'We are underground. Damp, that is the weather.', 'On platform two, for now'],
   volcano: ['Volcano Island. Stay away from the lava, I mean it', 'Hot, with a little ash.', 'On the side of the island that does not glow'],
+  city: ['the city. Every door here is open, that is how we are', 'Sunny, with a breeze from the sea.', 'Fourth floor, on Alder Street'],
   waterpark: ['Splash Bay, the water park. No running next to the pools', 'Sunny. Put some cream on.', 'Behind the tall slide'],
 };
 const WHO = { law: 'police officer', army: 'soldier', medic: 'medic', mask: 'person in a gas mask', crook: 'person I would not lend money to', mafia: 'sort of businessperson', office: 'office worker', worker: 'worker', meme: 'character', old: 'person from another century', zombie: 'zombie', entity: 'thing I do not want to talk about', citizen: 'visitor, like me' };
