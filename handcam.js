@@ -20,7 +20,7 @@ export class HandCam {
     try { this.framed = window.top !== window; } catch { this.framed = true; }
   }
   get can() { return !this.framed && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined'; }
-  state() { if (this.on) return this.sees ? `The camera sees ${this.sees === 2 ? 'both hands' : 'one hand'}.` : 'The camera is on. Hold your hands up in front of it.'; return this.can ? 'Play with your bare hands in front of the camera. The picture stays on this device. The first start loads about 22 MB.' : this.framed ? `The camera works in the website version: ${SITE}` : 'This browser cannot use the camera for this.'; }
+  state() { if (this.on) return this.sees ? `The camera sees ${this.sees === 2 ? 'both hands' : 'one hand'}.` : 'The camera is on. Hold your hands up in front of it.'; return this.can ? 'Play with your bare hands in front of the camera. The picture stays on this device. The first start loads about 10 MB.' : this.framed ? `The camera works in the website version: ${SITE}` : 'This browser cannot use the camera for this.'; }
 
   /* ------------------------------------------- on and off ------------------------------------------- */
   async start(say = () => {}) {
