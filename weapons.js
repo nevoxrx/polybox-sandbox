@@ -1506,6 +1506,24 @@ export class WeaponSystem {
     }
   }
   /** The head arrives: look for whatever is in front of it. */
+  /** What the head of a hand tool meets on its way: the closest thing before the player, a small bottle beside the crosshair as well. */
+  nearest(o, f, reach, wall) {
+    const g = this.game, ray = this.raycastRay, C = [], c = new THREE.Vector3(), s = new THREE.Vector3(), B = new THREE.Box3(), all = [];
+    for (const p of g.map.props) { if (p.away || p.paper || p.held || !p.group || !p.body.isValid()) continue; const t = p.body.translation(), d = Math.hypot(t.x - o.x, t.y - o.y, t.z - o.z); if (d < reach + 2.5) all.push([d, p]); }
+    all.sort((a, b) => a[0] - b[0]);
+    for (const [, p] of all.slice(0, 70)) {
+      p.group.position.copy(p.body.translation()); p.group.quaternion.copy(p.body.rotation()); B.setFromObject(p.group); if (B.isEmpty()) continue; let bd = 9, bs = 0; const at = new THREE.Vector3();
+      for (let k = 0.3; k <= reach; k += 0.1) { s.copy(o).addScaledVector(f, k); B.clampPoint(s, c); const e = c.distanceTo(s); if (e < bd - 0.01) { bd = e; bs = k; at.copy(c); } }
+      if (bd < 0.2 + bs * 0.12 && bs < wall + 0.35) C.push([bs + bd * 2 + (p.frag ? 0.5 : 0), p, at.lerp(B.getCenter(c), 0.35)]);
+    }
+    C.sort((a, b) => a[0] - b[0]);
+    for (const [, , at] of C.slice(0, 4)) {
+      const v = at.sub(o), L = v.length(); if (L > reach + 0.3) continue; v.divideScalar(L); ray.origin.x = o.x; ray.origin.y = o.y; ray.origin.z = o.z; ray.dir.x = v.x; ray.dir.y = v.y; ray.dir.z = v.z;
+      const h = g.world.castRayAndGetNormal(ray, L + 0.3, true, undefined, this.rayGroups, g.player.collider); if (!h) continue; const info = g.colliderInfo.get(h.collider.handle); if (!info || info.type === 'static') continue; const t = h.timeOfImpact ?? h.toi; if (t > reach) continue;
+      return { t, info, live: true, point: o.clone().addScaledVector(v, t), normal: new THREE.Vector3(h.normal.x, h.normal.y, h.normal.z) };
+    }
+    return null;
+  }
   strike() {
     const g = this.game, d = this.def, cam = g.camera, o = cam.getWorldPosition(new THREE.Vector3()), f = cam.getWorldDirection(new THREE.Vector3()), r = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion), u = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion), ray = this.raycastRay;
     g.net.swing(this.cur); const k = this.power ?? 1, k2 = k * k, way = this.sw ? (Math.abs(this.sw.x) > Math.abs(this.sw.y) ? 'side' : this.sw.y > 0 ? 'over' : 'up') : null;
@@ -1517,6 +1535,7 @@ export class WeaponSystem {
       if (!best || (live && !best.live)) best = { t, info, live, point: o.clone().addScaledVector(v, t), normal: new THREE.Vector3(h.normal.x, h.normal.y, h.normal.z) };
       if (live && a === 0 && b === 0) break;
     }
+    if (!best || !best.live) { const n = this.nearest(o, f, d.reach + 0.45, best ? best.t : 9); if (n) best = n; }
     if (g.sheets) { const sh = g.sheets.pick(o, f, best ? best.t + 0.04 : d.reach); if (sh) { if (this.claw) sh.sheet.ripThrough(sh.node); else sh.sheet.strike(sh.node, f, 0.03, 5); } }
     this.kickRot.v += (best ? 1.6 : 0.4) * Math.min(1, k); g.player.addRecoil((best ? -0.012 - d.E * 1.2e-5 : -0.004) * Math.min(1, k), 0);
     if (!best) return;

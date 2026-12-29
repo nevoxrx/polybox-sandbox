@@ -369,7 +369,7 @@ function makeEnvMap(renderer) {
 /* ------------------------------------------------------------------------------------------ */
 
 function loadSettings() {
-  const d = { fov: 90, slowmo: 1, sens: 1.0, wind: 1, crowd: 3, gore: 3, playerModel: 'kodii', npcWander: true, npcFlee: true, playerDamage: true, npcReturnFire: true, crosshair: true, voices: true, rev: 4, volume: 1, destruction: true, physColor: '#4ac8ff', tool: 'spawner', spawnKind: 'crate', voiceVol: 1.3, micGain: 1.2, voiceNear: false, micClean: true, tools: {} };
+  const d = { fov: 90, slowmo: 1, sens: 1.0, wind: 1, crowd: 3, gore: 3, playerModel: 'kodii', npcWander: true, npcFlee: true, playerDamage: true, npcReturnFire: true, crosshair: true, voices: true, rev: 5, volume: 1, destruction: true, physColor: '#4ac8ff', tool: 'spawner', spawnKind: 'crate', voiceVol: 1.3, micGain: 1.2, voiceNear: false, micClean: true, tools: {} };
   try {
     const s = JSON.parse(localStorage.getItem('devsandbox.settings') || '{}');
     // settings saved before Kodii became the main character get the new default model
@@ -378,6 +378,8 @@ function loadSettings() {
     if (s.rev < 3) { delete s.gore; s.rev = 3; }
     // off, blood only, realistic became off, low, medium, high of the wrathblood engine
     if (s.rev < 4) { if (s.gore === 2) s.gore = 3; s.rev = 4; }
+    // a tap while scrolling could switch breaking off, and from then on every object stood there like a rock
+    if (s.rev < 5) { delete s.destruction; s.rev = 5; }
     if (s.playerModel && !isUnlocked(s.playerModel)) s.playerModel = 'kodii';
     return { ...d, ...s, slowmo: 1 };
   } catch (e) { return d; }
@@ -385,7 +387,7 @@ function loadSettings() {
 function saveSettings(s) {
   try {
     localStorage.setItem('devsandbox.settings', JSON.stringify({
-      fov: s.fov, sens: s.sens, wind: s.wind, playerModel: s.playerModel, npcWander: s.npcWander, npcFlee: s.npcFlee, playerDamage: s.playerDamage, npcReturnFire: s.npcReturnFire, crosshair: s.crosshair, voices: s.voices, crowd: s.crowd, gore: s.gore, quality: s.quality, fps: s.fps, rev: 4,
+      fov: s.fov, sens: s.sens, wind: s.wind, playerModel: s.playerModel, npcWander: s.npcWander, npcFlee: s.npcFlee, playerDamage: s.playerDamage, npcReturnFire: s.npcReturnFire, crosshair: s.crosshair, voices: s.voices, crowd: s.crowd, gore: s.gore, quality: s.quality, fps: s.fps, rev: 5,
       physColor: s.physColor, tool: s.tool, spawnKind: s.spawnKind, tools: s.tools, volume: s.volume, destruction: s.destruction, voiceVol: s.voiceVol, micGain: s.micGain, voiceNear: s.voiceNear, micClean: s.micClean,
     }));
   } catch (e) { /* storage unavailable */ }
@@ -561,7 +563,6 @@ async function boot() {
     ownWound(hit, d) {
       if (this.dead) return; if (!settings.playerDamage && !game.net.on) { game.ui.toast('Player damage is switched off in the options'); return; } if (hit.part === 'head') { this.health = 0; this.hurtAt = clock; blackout.start(); game.hush(true); this.die(hit.from, false, 'self'); return; }
       const amount = Math.min(woundOf(hit.part, d), Math.max(12, this.health - 1)), leg = /thigh|shin|foot/.test(hit.part), back = this.position.clone().addScaledVector(hit.dir, -1); this.hurt(amount, back, 'gunshot'); if (this.dead) return; const D = hit.dir; game.characters.blood.hit(hit.point, D, D.clone().negate(), 0.8, { x: 0, y: 0, z: 0 }); if (game.gore) game.gore.own(hit.part.replace('foot', 'shin').replace('mouth', 'torso'), hit.point, D); if (leg) this.lame = clock + 9;
-      game.ui.toast(leg ? 'You shot yourself in the ' + (/foot/.test(hit.part) ? 'foot' : 'leg') + '. Walking hurts for a while.' : `You shot ${hit.name.replace('your', 'yourself in the')}.`, 2600);
     },
     die(from, melee, how = melee ? 'melee' : 'gunshot') {
       if (this.fly && game.setFly) game.setFly(false);
@@ -1112,7 +1113,7 @@ async function boot() {
       if (this.done) { const a = this.away; if (dx * a[0] + dy * a[1] < this.top - 30) { this.done = false; this.x0 = e.clientX; this.y0 = e.clientY; this.best = 0; this.P = [P[P.length - 1]]; } else this.top = Math.max(this.top, dx * a[0] + dy * a[1]); return; } // swung: the way back is a new stroke
       if (far > 26 && (far > 62 || v < this.best * 0.8)) this.go(dx, dy);
     },
-    go(dx, dy) { const L = Math.hypot(dx, dy) || 1, side = Math.abs(dx) > Math.abs(dy); this.done = true; this.away = [dx / L, dy / L]; this.top = L; input.swipe = { x: side ? Math.sign(dx) : 0, y: side ? 0 : Math.sign(dy), k: clamp((this.best - 0.10) / 1.15, 0.05, 1.25), t: 0 }; game.lastSwipe = { ...input.swipe, v: this.best }; },
+    go(dx, dy) { const L = Math.hypot(dx, dy) || 1, side = Math.abs(dx) > Math.abs(dy); this.done = true; this.away = [dx / L, dy / L]; this.top = L; input.swipe = { x: side ? Math.sign(dx) : 0, y: side ? 0 : Math.sign(dy), k: clamp(0.72 + (this.best - 0.15) * 0.55, 0.72, 1.3), t: 0 } /* an unhurried finger is a proper blow already; a fast one hits harder */; game.lastSwipe = { ...input.swipe, v: this.best }; },
     end(e, off) { if (e.pointerId !== this.id) return; this.id = null; input.drag = null; if (off || this.done) return; const dx = e.clientX - this.x0, dy = e.clientY - this.y0; if (Math.hypot(dx, dy) > 16) this.go(dx, dy); else input.swipe = { x: 0, y: 0, k: 1, t: 0 }; } }; // a plain tap is the ordinary swing
   const lookers = new Map(), gunTurn = { id: null, x: 0, y: 0 };
   const lookStart = (e) => { lookers.set(e.pointerId, { x: e.clientX, y: e.clientY }); e.currentTarget.setPointerCapture(e.pointerId); };

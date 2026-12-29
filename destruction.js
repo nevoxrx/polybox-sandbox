@@ -281,7 +281,8 @@ export class DestructionSystem {
     this.sndT = 0;
     this.sheets = null;      // cloth sheets (sheets.js), set by main
   }
-  get on() { return this.game.settings.destruction !== false; }
+  /** The switch in the options counts for the sandbox maps alone: a rage room exists to be broken, and with friends everybody must see the same. */
+  get on() { const g = this.game; return g.settings.destruction !== false || !!(g.map && g.map.id === 'rage') || !!(g.net && g.net.on); }
 
   /** The breakable structure of a prop, built on first use. */
   structure(prop) {
@@ -336,8 +337,12 @@ export class DestructionSystem {
    * Strike a prop. h: { point, dir (world), energy (J), tool, r } where tool is one of
    * blunt, claw, edge, bullet, impact, blast.
    */
+  /** In the rage room everybody hits harder than in life: that is what it is for. */
+  get rage() { return this.game.map && this.game.map.id === 'rage' ? 1 : 0; }
   hit(prop, h) {
-    if (!this.on || prop.away || !prop.body.isValid() || prop.paper) return null; if (prop.hung) { prop.hung = false; const T = this.game.tools; this.game.net.act(() => T.freezeBody(prop.body, false)); } if (prop.log) return this.game.flora.hitLog(prop, h); if (prop.car) return prop.car.struck(h); if (prop.carBit) return prop.carBit.struck(h);
+    if (this.rage && !h.raged && h.tool !== 'blast' && !h.gentle) { h.raged = true; const big = clamp(prop.body.mass() / 28, 0, 1); if (h.mass) h.speed *= h.foot ? 1.5 + big : 1.7 + 1.5 * big; else if (h.tool === 'impact') h.energy *= 2.6; }
+    if (!this.on && h.tool !== 'impact' && !(this.saidT > performance.now())) { this.saidT = performance.now() + 20000; this.game.ui.toast('Breaking things is switched off in the options', 2600); }
+    if (!this.on || prop.away || !prop.body.isValid() || prop.paper) return null; if (h.tool !== 'impact' && h.tool !== 'blast') this.lastHit = prop; if (prop.hung) { prop.hung = false; const T = this.game.tools; this.game.net.act(() => T.freezeBody(prop.body, false)); } if (prop.log) return this.game.flora.hitLog(prop, h); if (prop.car) return prop.car.struck(h); if (prop.carBit) return prop.carBit.struck(h);
     if (prop.veh || prop.machine) { const n = V().copy(h.dir).negate(), W = { world: V().copy(h.point), wn: n }; this.sparks(W.world, n, 5); this.sound('metal', W.world, 0.5, 1); return null; }
     prop.group.position.copy(prop.body.translation()); prop.group.quaternion.copy(prop.body.rotation());
     const D = this.structure(prop); if (!D) return null; prop.took = (prop.took || 0) + (h.mass ? h.mass * h.speed * h.speed / 2 : h.joules ? h.joules * 0.4 : h.energy || 0); // J put into it so far
@@ -729,7 +734,7 @@ export class DestructionSystem {
 
   /** A picture tube goes in on itself, then throws the glass back out. */
   implode(c, W) {
-    this.sound('implode', W.world, 1); if (this.live(W.prop)) { this.electrics(W, 16); this.puff(W.world, 5); }
+    this.sound('implode', W.world, 1); if (this.live(W.prop)) { this.electrics(W, 16); }
     this.bits.burst('shard', 40, W.world, W.wn.clone().multiplyScalar(2.6), 2.6, 0.017, null, 0.12); this.shatterMember(c, W, 14); W.D.boom = true;
   }
   peel(c, W) {
@@ -855,12 +860,13 @@ export class DestructionSystem {
     if (V3.length < 9) V3.push(0, 0, 0, 0.1, 0, 0, 0, 0.1, 0); const w = weld(V3); return this.game.RAPIER.ColliderDesc.trimesh(w.P, w.I);
   }
   fragment(prop, ms, I) {
+    if (prop.wasDev === undefined) prop.wasDev = this.gadget(prop);
     const D = prop.dmg, set = new Set(ms), big = [...ms].sort((a, b) => b.area - a.area)[0], C = CLS[big.cls];
     const half = [0, 1, 2].map((k) => (I.hi[k] - I.lo[k]) / 2), f = this.game.map.addFragment({ from: prop, descs: this.collidersOf(ms, I.o), mass: Math.max(0.02, I.m), phys: C.phys, pos: I.wp, quat: prop.group.quaternion, lin: I.v, ang: V(I.av.x + rand(-3, 3), I.av.y + rand(-3, 3), I.av.z + rand(-3, 3)), size: V(half[0] * 2, half[1] * 2, half[2] * 2) });
     f.custom = prop.custom; f.tint = prop.tint; f.matOverride = prop.matOverride; f.fragBorn = f.brokeAt = this.game.simTime; f.diag = I.diag;
     f.kin = prop.kin ||= { t: this.game.simTime, n: 0, till: 0, was: 0 };
     f.dmg = { members: ms, bonds: this.allBonds(prop, set), off: I.o, changed: false, split: false, full: I.m };
-    f.skin = prop.skin; f.shards = ms.every((c) => c.ofWare); this.redraw(f); return f;
+    f.wasDev = prop.wasDev; f.skin = prop.skin; f.shards = ms.every((c) => c.ofWare); this.redraw(f); return f;
   }
   allBonds(prop, set) { return (prop._bondsAll || []).filter((b) => b.hp > 0 && set.has(b.a) && set.has(b.b)); }
   /** Old loose scraps make room for new ones; the smallest and oldest go first. */
@@ -889,7 +895,7 @@ export class DestructionSystem {
     if (prop.debris || prop.sect) { if (this.game.simTime < (this.airT || 0)) return; this.airT = this.game.simTime + (this.game.isMobile ? 0.2 : 0.1); }
     if (prop.debris) { if (this.game.simTime < prop.debris || (prop.spd || 0) < 1.6) return; prop.debris = this.game.simTime + 0.9; } // scraps of a wreck clatter down in their dozens: a few dents say enough
     const m = prop.fixedMass && prop.still ? 900 : prop.body.mass(), made = !prop.sect && !prop.wreck && this.gadget(prop), dv = J / Math.max(0.02, m) / (made ? 1.25 : 1), om = other && !other.still && !other.veh ? other.body.mass() : 1e9, C = CLS[this.softest(prop)] || CLS.wood;
-    if (dv < C.dv && J / Math.max(0.02, Math.min(m, om)) / (made ? 1.25 : 1) < C.dv) { const now = this.game.simTime; if (m > 1.5 && !prop.sect && !prop.debris && !prop.wreck && !prop.china && now > (prop.bumpT || 0) && now > (this.bumpT || 0) && !(prop.frag && this.jammed(prop))) { prop.bumpT = now + 0.4; this.bumpT = now + (this.game.isMobile ? 0.12 : 0.05); this.queue.push({ prop, h: { point, dir, energy: Math.min(900, J * J / (2 * Math.max(0.05, Math.min(m, om * 1.5))) * 0.6 * GAIN * (made ? 0.5 : 0.7)), tool: 'impact', gentle: true } }); } return; }
+    if (dv < C.dv / (this.rage ? 1.6 : 1) && J / Math.max(0.02, Math.min(m, om)) / (made ? 1.25 : 1) < C.dv / (this.rage ? 1.6 : 1)) { const now = this.game.simTime; if (m > 1.5 && !prop.sect && !prop.debris && !prop.wreck && !prop.china && now > (prop.bumpT || 0) && now > (this.bumpT || 0) && !(prop.frag && this.jammed(prop))) { prop.bumpT = now + 0.4; this.bumpT = now + (this.game.isMobile ? 0.12 : 0.05); this.queue.push({ prop, h: { point, dir, energy: Math.min(900, J * J / (2 * Math.max(0.05, Math.min(m, om * 1.5))) * 0.6 * GAIN * (made ? 0.5 : 0.7)), tool: 'impact', gentle: true } }); } return; }
     const E = Math.min(2600, J * J / (2 * Math.max(0.05, Math.min(m, om * 1.5)))) * (other ? 0.6 : 0.8);
     if (E < 3) return; if (prop.frag && this.jammed(prop)) return;
     this.queue.push({ prop, h: { point, dir, energy: E * GAIN * (made ? 0.42 : 0.7), tool: 'impact' } });
@@ -921,8 +927,9 @@ export class DestructionSystem {
       if (this.game.map.props.includes(q.prop) && q.prop.body.isValid()) this.hit(q.prop, q.h); }
     if (this.queue.length > 60) this.queue.splice(0, this.queue.length - 60);
     this.rescue();
-    n = this.game.isMobile ? 2 : 4;
-    for (const p of [...this.dirty]) { if (n-- <= 0 || performance.now() - t0 > most * 1.6) break; this.dirty.delete(p); if (p.dmg) { p._bondsAll = p.dmg.bonds; this.commit(p); p._bondsAll = null; } }
+    n = this.game.isMobile ? 2 : 4; const n0 = n; // at least one change is shown in every picture, however busy it is: damage that is only on paper feels like a rigid thing
+    const L = [...this.dirty], i0 = L.indexOf(this.lastHit); if (i0 > 0) { L.splice(i0, 1); L.unshift(this.lastHit); } // what the player just struck comes first
+    for (const p of L) { if (n-- <= 0 || (n < n0 - 1 && performance.now() - t0 > most * 1.6)) break; this.dirty.delete(p); if (p.dmg) { p._bondsAll = p.dmg.bonds; this.commit(p); p._bondsAll = null; } }
     this.bits.update(dt); this.cables.update(); this.litter.update(dt);
   }
   clear() { this.cables.clear(); this.bits.clear(); this.litter.clean(); this.airT = 0; this.queue.length = 0; this.dirty.clear(); }
@@ -931,7 +938,7 @@ export class DestructionSystem {
 
   colorOf(key) { const s = assetSpec(key.split('@')[0]); return s ? '#' + ({ wood: 'b58a54', wood_light: 'cfa973', wood_dark: '6f4a2c', walnut: '5b3a24', rust: '8a4b2a', brick: '9a4a38' }[key.replace(/_[yz]$/, '')] || s.tint) : '#999999'; }
   chips(W, col, n) { this.bits.burst('chip', n, W.world, W.wn.clone().multiplyScalar(1.7), 1.7, 0.014, Math.random() < 0.6 ? '#e2bf86' : col, 0.03); this.dustPuff(W, [0.72, 0.6, 0.44], 2); }
-  dustPuff(W, c, n) { const p = W.world; for (let i = 0; i < n; i++) this.game.fx.dust.spawn({ x: p.x, y: p.y, z: p.z, vx: W.wn.x * rand(0.2, 1.2) + rand(-0.6, 0.6), vy: W.wn.y * 0.6 + rand(0, 0.8), vz: W.wn.z * rand(0.2, 1.2) + rand(-0.6, 0.6), life: rand(0.6, 1.8), s0: 0.05, s1: rand(0.25, 0.6), a0: 0.45, a1: 0, color: c, drag: 2.4, grav: -0.1, rotV: rand(-1, 1) }); }
+  dustPuff(W, c, n) { if (W.prop && (W.prop.wasDev ??= this.gadget(W.prop))) return; /* a grey cloud over a television reads as smoke */ const p = W.world; for (let i = 0; i < n; i++) this.game.fx.dust.spawn({ x: p.x, y: p.y, z: p.z, vx: W.wn.x * rand(0.2, 1.2) + rand(-0.6, 0.6), vy: W.wn.y * 0.6 + rand(0, 0.8), vz: W.wn.z * rand(0.2, 1.2) + rand(-0.6, 0.6), life: rand(0.6, 1.8), s0: 0.05, s1: rand(0.25, 0.6), a0: 0.45, a1: 0, color: c, drag: 2.4, grav: -0.1, rotV: rand(-1, 1) }); }
   sparks(p, n, k) { for (let i = 0; i < k; i++) this.game.fx.sparks.spawn({ x: p.x, y: p.y, z: p.z, vx: n.x * rand(1, 4) + rand(-2.4, 2.4), vy: n.y * rand(1, 4) + rand(-0.5, 2.8), vz: n.z * rand(1, 4) + rand(-2.4, 2.4), life: rand(0.12, 0.5), color: [1, rand(0.6, 0.85), 0.4], grav: 9.8, stretch: 0.025, maxLen: 0.16, bounce: true }); }
   sound(kind, p, v = 1, heavy = 0.4) {
     const A = this.game.audio; if (!A.ready || v < 0.05) return; const now = performance.now(); if (now - this.sndT < 16) return; this.sndT = now; const r = rand(0.88, 1.14);

@@ -209,8 +209,8 @@ export class Device {
   falter() { if (this.dead || !this.on || this.faint) return; this.faint = rand(0.12, 0.7); this.onToggle(false); this.zap(3); this.noise('bandpass', 3200, 4, 0.3, 0.03); }
   hurt(k) { this.health -= k; if (this.health <= 0) this.kill(); }
   onBreak(lost) { for (const p of lost) this.lost.add(p.replace(/\*+$/, '')); for (const t of this.trays) t.check(); if ((this.vital || ['mainboard', 'powerboard', 'board0', 'chassis']).some((v) => this.lost.has(v))) this.kill(); }
-  /** Broken for good. Only a machine with the power on sparks and smokes; one that is off just breaks. */
-  kill(boom = 0.4) { if (this.dead) return; const was = this.powered; this.on = false; this.dead = true; this.onToggle(false); this.smoke = was && !this.lid ? 2 + boom * 2 : 0; if (was) { this.zap(this.lid ? 4 : 12); if (!this.lid) this.g.destruction.puff(this.pos, 4); if (this.kind === 'generator' || this.kind === 'stove') this.g.destruction.fire(this.pos, V(0, 1, 0), boom); } }
+  /** Broken for good. With the power on it sparks; only fuel in the tank of a generator smokes and burns. A lithium cell has its own way (vent). */
+  kill(boom = 0.4) { if (this.dead) return; const was = this.powered; this.on = false; this.dead = true; this.onToggle(false); const fuel = this.kind === 'generator'; this.smoke = was && fuel ? 2 + boom * 2 : 0; if (was) { this.zap(this.lid ? 4 : 12); if (fuel) this.g.destruction.fire(this.pos, V(0, 1, 0), boom); } }
   /** Water gets in: live circuits arc and burn out at once, switched off ones fail a little later. */
   soak(dt) {
     const p = this.pos, f = this.prop.floater, low = p.y - (f ? f.half * 0.35 : 0); if (this.dead || SEALED.has(this.kind) || !this.g.map.inWaterVolume(p.x, low, p.z)) { this.wet = Math.max(0, (this.wet || 0) - dt * 0.2); return; }
@@ -516,7 +516,7 @@ class Washer extends Device {
   /** Shake named pieces loose. */
   pop(names, v) { const Ds = this.g.destruction, D = Ds.structure(this.prop); if (!D) return; for (const b of D.bonds) if (names.includes(b.a.piece) || names.includes(b.b.piece)) b.hp = 0; D.changed = D.split = true; D.last = { E: 60 * v * v, tool: 'impact', world: this.pos.clone(), wdir: V(0, 0.4, 0.2), at: V(), h: {}, D, prop: this.prop }; Ds.mark(this.prop); }
   burst() {
-    this.stage = 3; const Ds = this.g.destruction; if (this.powered) { this.zap(14); Ds.puff(this.pos, 5); } Ds.sound('rip', this.pos, 1); setTimeout(() => Ds.sound('metal', this.pos, 1, 1), 60); setTimeout(() => Ds.sound('glass', this.pos, 1), 90);
+    this.stage = 3; const Ds = this.g.destruction; if (this.powered) this.zap(14); Ds.sound('rip', this.pos, 1); setTimeout(() => Ds.sound('metal', this.pos, 1, 1), 60); setTimeout(() => Ds.sound('glass', this.pos, 1), 90);
     const f = V(0, 0, 1).applyQuaternion(this.prop.group.quaternion), w = this.w; this.free(); this.drum.body.setLinvel({ x: f.x * 4 + rand(-1, 1), y: 3.6, z: f.z * 4 + rand(-1, 1) }, true); this.drum.body.setAngvel({ x: f.x * w, y: rand(-2, 2), z: f.z * w }, true);
     const m = this.prop.body.mass(); this.prop.body.applyImpulse({ x: rand(-1, 1) * m, y: m * 2.4, z: rand(-1, 1) * m }, true); this.kill(1); this.pop(['front', 'left', 'right', 'rear', 'top', 'panel', 'weight', 'pulley', 'springs', 'hoses', 'soap', 'board'], 6); this.g.ui.toast('The washing machine broke apart');
   }

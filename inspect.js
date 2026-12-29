@@ -1,12 +1,11 @@
 // inspect.js - a gun that is being looked at: the same pose for the photo camera, and what happens when it goes off while it points
-// back at the one who holds it. A limb or the chest is a wound; the head is a cut to black, a word of advice and a fresh start.
+// back at the one who holds it. A limb or the chest is a wound; the head is a cut to black and a fresh start.
 import * as THREE from 'three';
 import { PARTS } from './outfits.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), rand = (a, b) => a + Math.random() * (b - a), _m = new THREE.Matrix4(), _i = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = V();
 const NAME = { head: 'your head', mouth: 'your mouth', torso: 'your chest', upperArmL: 'your left arm', upperArmR: 'your right arm', foreArmL: 'your left arm', foreArmR: 'your right arm', thighL: 'your left leg', thighR: 'your right leg', shinL: 'your left leg', shinR: 'your right leg', footL: 'your left foot', footR: 'your right foot' };
 const FOOT = { footL: { c: [0, -0.03, 0.05], s: [0.13, 0.10, 0.27] } }; FOOT.footR = FOOT.footL;
-const ADVICE = ['It was loaded.', 'Rule one: never point it at yourself.', 'Always check the chamber first.', 'That end is not for looking into.', 'Next time, take the magazine out.', 'The safety was off.', 'Well. That one works.'];
 
 /** How the gun stands before the eyes right now: its place seen from the camera, and how its moving parts stand. null when nobody looks at it. */
 export function looked(W) {
@@ -50,16 +49,15 @@ export function aimedAt(W) {
 
 /** The screen is gone at once, and comes back with the next life. */
 export class Blackout {
-  constructor(g) { this.g = g; this.el = document.createElement('div'); this.el.id = 'blackout'; this.el.setAttribute('role', 'status'); this.el.innerHTML = '<p></p>'; document.body.append(this.el); this.tag = document.createElement('div'); this.tag.id = 'selfaim'; document.body.append(this.tag); this.t = 0; this.on = false; this.n = -1; }
-  start() { this.on = true; this.t = 0; let n; do n = Math.floor(Math.random() * ADVICE.length); while (n === this.n); this.n = n; const p = this.el.firstChild; p.textContent = ADVICE[n]; p.className = ''; this.el.className = 'on'; }
+  constructor(g) { this.g = g; this.el = document.createElement('div'); this.el.id = 'blackout'; this.el.setAttribute('role', 'status'); document.body.append(this.el); this.t = 0; this.on = false; }
+  start() { this.on = true; this.t = 0; this.el.className = 'on'; }
   end() { if (!this.on) return; this.on = false; this.el.className = ''; }
   frame(dt) {
-    if (this.on) { this.t += dt; if (this.t > 1.7) this.el.firstChild.className = 'on'; }
-    const W = this.g.weapons; if (!W || !this.g.getMode) return; const I = W.isp, hit = I && I.free && this.g.getMode() === 'play' && gun(W.def) ? aimedAt(W) : null, s = hit ? `Pointing at ${hit.name}` : ''; if (s !== this.s) { this.s = s; this.tag.textContent = s; this.tag.className = s ? 'on' : ''; } W.atMe = hit;
+    if (this.on) this.t += dt;
+    const W = this.g.weapons; if (!W || !this.g.getMode) return; const I = W.isp, hit = I && I.free && this.g.getMode() === 'play' && gun(W.def) ? aimedAt(W) : null; W.atMe = hit;
   }
 }
-const CSS = document.createElement('style'); CSS.textContent = `#blackout { position: fixed; inset: 0; z-index: 90; display: none; place-items: center; background: #000; } #blackout.on { display: grid; } #blackout p { margin: 0; padding: 0 8vw; color: #fff; font: 700 clamp(17px, 3.4vw, 30px)/1.25 var(--font); letter-spacing: -.01em; text-align: center; opacity: 0; } #blackout p.on { opacity: 1; transition: opacity .9s; }
-#selfaim { position: fixed; left: 50%; top: 62px; transform: translateX(-50%); z-index: 8; display: none; padding: 5px 13px; border-radius: 10px; background: rgba(120,0,0,.82); color: #fff; font: 700 14px var(--font); white-space: nowrap; pointer-events: none; } #selfaim.on { display: block; } body.photo #selfaim, body.clean #selfaim { display: none; }`; document.head.append(CSS);
+const CSS = document.createElement('style'); CSS.textContent = `#blackout { position: fixed; inset: 0; z-index: 90; display: none; place-items: center; background: #000; } #blackout.on { display: grid; }`; document.head.append(CSS);
 const gun = (d) => !!(d && d.action && !d.tool && !d.melee && !d.art);
 
 /** Fire while the gun is turned by hand. True when that shot was taken here. */
