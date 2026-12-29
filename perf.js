@@ -34,9 +34,10 @@ export class Perf {
   get mode() { return this.g.settings.quality in QUALITY ? this.g.settings.quality : 'auto'; }
   /** false: this picture comes too early for the chosen rate and is left out. */
   pace(now) { const c = this.cap; if (!c) return true; const T = 1000 / c; if (now < this.due - 2.2) return false; this.due = now - this.due > T * 2 ? now + T : this.due + T; return true; }
-  apply() { const q = this.mode === 'auto' ? this.k : QUALITY[this.mode], r = Math.max(0.6, this.top * q); if (Math.abs(r - (this.r || 0)) < 0.02) return; this.r = r; this.R.setPixelRatio(r); if (this.g.onRatio) this.g.onRatio(); }
+  apply() { if (this.g.vr && this.g.vr.xr) return; const q = this.mode === 'auto' ? this.k : QUALITY[this.mode], r = Math.max(0.6, this.top * q); if (Math.abs(r - (this.r || 0)) < 0.02) return; this.r = r; this.R.setPixelRatio(r); if (this.g.onRatio) this.g.onRatio(); }
   /** ms: since the last picture; js: what the game itself needed of it */
   note(ms, js) {
+    if (this.g.vr && this.g.vr.xr) return;
     if (this.mode !== 'auto') { if (this.k !== 1) this.k = 1; this.apply(); return; } if (ms > 150) return; this.T.push(ms); this.J.push(js); if (this.T.length < 70) return;
     const s = (L) => L.sort((a, b) => a - b)[L.length >> 1], t = s(this.T), j = s(this.J), goal = Math.max(1000 / 60, this.cap ? 1000 / this.cap : 0); this.T.length = this.J.length = 0; this.slow = this.slow ? j > 17 : j > 22; const low = this.mob ? 0.62 : 0.5;
     if (t > goal * 1.22) { this.calm = 0; this.shed = Math.min(2, this.shed + (t > goal * 1.6 || this.k <= low + 0.01 ? 1 : 0)); if (j < t * 0.7 && this.k > low) { this.roof = Math.max(low, this.k - 0.08); this.k = Math.max(low, this.k - (t > goal * 1.7 ? 0.24 : 0.12)); this.apply(); } }

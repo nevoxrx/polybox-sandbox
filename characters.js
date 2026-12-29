@@ -1576,6 +1576,7 @@ class NPC {
   /** Unhurt enough to stand: conscious, both legs working, not bleeding out, and nobody holding on. */
   canRise() {
     if (this.net) return false;
+    if (this.nPull || (this.game.hands && this.game.hands.holds(this))) return false;
     if (!this.living || this.severed || this.health < (this.hurt ? 38 : 10) || this.game.simTime < this.daze) return false;
     for (const n of ['thighL', 'thighR', 'shinL', 'shinR']) if (this.limp.has(n)) return false;
     if (this.wounds.some((w) => w.bleed > 0)) return false;

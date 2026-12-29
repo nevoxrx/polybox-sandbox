@@ -65,6 +65,9 @@ import './hardware.js';
 import { PaintSystem } from './paint.js';
 import { ArtSystem, addArt, addArtIcons } from './arttools.js';
 import { CarrySystem } from './carry.js';
+import { Hands } from './hands.js';
+import { VR } from './vr.js';
+import { HandCam } from './handcam.js';
 import { PhotoMode } from './photo.js';
 import { phoneLayout } from './phone.js';
 import { Net } from './net.js';
@@ -76,6 +79,8 @@ import { Disk, Board } from './winapps.js';
 import { PCs, addSetup, isSetup } from './pcs.js';
 import { Desk } from './desk.js';
 import { Perf, lightShadows, glow } from './perf.js';
+import { Controllers } from './controllers.js';
+import { ControlPanel } from './ctlpanel.js';
 
 const $ = (id) => document.getElementById(id);
 /** ?quick skips the splash and the menus and goes straight to the first map. */
@@ -380,7 +385,7 @@ function loadSettings() {
 function saveSettings(s) {
   try {
     localStorage.setItem('devsandbox.settings', JSON.stringify({
-      fov: s.fov, sens: s.sens, wind: s.wind, playerModel: s.playerModel, npcWander: s.npcWander, npcFlee: s.npcFlee, playerDamage: s.playerDamage, npcReturnFire: s.npcReturnFire, crosshair: s.crosshair, voices: s.voices, crowd: s.crowd, gore: s.gore, quality: s.quality, fps: s.fps, rev: 3,
+      fov: s.fov, sens: s.sens, wind: s.wind, playerModel: s.playerModel, npcWander: s.npcWander, npcFlee: s.npcFlee, playerDamage: s.playerDamage, npcReturnFire: s.npcReturnFire, crosshair: s.crosshair, voices: s.voices, crowd: s.crowd, gore: s.gore, quality: s.quality, fps: s.fps, rev: 4,
       physColor: s.physColor, tool: s.tool, spawnKind: s.spawnKind, tools: s.tools, volume: s.volume, destruction: s.destruction, voiceVol: s.voiceVol, micGain: s.micGain, voiceNear: s.voiceNear, micClean: s.micClean,
     }));
   } catch (e) { /* storage unavailable */ }
@@ -520,7 +525,7 @@ async function boot() {
     velocity: new THREE.Vector3(), yaw: MAP.spawn.yaw, pitch: 0, recoilPitch: 0,
     speed: 0, grounded: false, moveVel: new THREE.Vector3(), body: pBody, collider: pCol, inWater: false, stepDist: 0, eyeOffset: 0,
     knee: { x: 0, v: 0 }, crouch: false, crouchK: 0, duck: false, duckK: 0, air: 0, airT: 0, jumpT: 9, landT: 9, leadLeg: 1,
-    addRecoil(p, y) { this.pitch += p * 0.55; this.recoilPitch += p * 0.45; this.yaw += y; },
+    addRecoil(p, y) { if (game.vr && game.vr.on) return; /* the real hand holds it */ this.pitch += p * 0.55; this.recoilPitch += p * 0.45; this.yaw += y; },
     health: 100, dead: false, hurtAt: -10, deadAt: 0, roll: 0,
     voice: { type: 'm', rate: 1.0 },
     /** Take damage from an attacker at world position `from` ('melee' or 'gunshot'). */
@@ -645,7 +650,7 @@ async function boot() {
     }
     hurtFlash = Math.max(0, hurtFlash - dt * 1.4);
     const low = player.health < 30 && !player.dead ? 0.25 + 0.12 * Math.sin(clock * 5) : 0;
-    hurtEl.style.opacity = Math.min(1, Math.max(hurtFlash, low)).toFixed(3);
+    hurtEl.style.opacity = (game.hurtK = Math.min(1, Math.max(hurtFlash, low))).toFixed(3);
     hurtDirT = Math.max(0, hurtDirT - dt);
     if (hurtDirT > 0) {
       // arrow around the crosshair pointing toward the attacker
@@ -681,7 +686,7 @@ async function boot() {
   game.sheets = new SheetSystem(game);
   game.destruction.sheets = game.sheets;
   game.devices = new DeviceSystem(game);
-  game.carry = new CarrySystem(game);
+  game.carry = new CarrySystem(game); game.hands = new Hands(game);
   game.voices = new Voices(game); game.atc = new Atc(game); game.friends = new Friends(game); game.pointer = new Pointer(game); game.aftermath = new Aftermath(game); game.airlist = AIRLIST; game.carModelOf = carReady; game.fail = new Failures(game); game.cabin = new Cabin(game); game.crew = new Crew(game); savedFriends(() => game.friends.saved);
   game.friends.onSaved = () => { forgetCatalogue(); if (menu && menu.tab === 'npcs') menu.renderLeft(); };
   // while something is typed the keys belong to the text field, and the mouse is free
@@ -721,8 +726,11 @@ async function boot() {
     if (mode === 'play') game.ui.toast('Mouse capture unavailable here: move the mouse to look, Esc pauses');
   }
 
+  /** A controller needs no captured mouse; the first real mouse movement gives the mouse its place back. */
+  function quietLook(on = true) { if (isMobile || locked) return; freeLook = on; document.body.classList.toggle('freelook', on); }
+
   function requestLock() {
-    if (isMobile) return;
+    if (isMobile || (game.vr && game.vr.on)) return; if (game.ctl && game.ctl.on) { quietLook(); return; }
     const el = renderer.domElement;
     if (!el.requestPointerLock) { enableFreeLook(); return; }
     freeLook = false;
@@ -1000,16 +1008,20 @@ async function boot() {
   }, { passive: true });
   document.addEventListener('mousemove', (e) => {
     if (!(locked || freeLook) || mode !== 'play') return;
-    input.mouseDX += e.movementX;
-    input.mouseDY += e.movementY;
+    turnView(e.movementX, e.movementY);
+  });
+  /** So many points of mouse movement: turns the view, or what is being turned instead of it. */
+  function turnView(dx, dy) {
+    input.mouseDX += dx;
+    input.mouseDY += dy;
     // E held with the physics gun: the mouse turns the held object instead of the view
     if (game.tools.rotating(input)) return;
-    if (game.carry.turning) { game.carry.turn(e.movementX * 0.007, e.movementY * 0.007); return; }
-    if (weapons.isp && weapons.isp.free) { turnGun(e.movementX * 0.006, e.movementY * 0.006); return; }
+    if (game.carry.turning) { game.carry.turn(dx * 0.007, dy * 0.007); return; }
+    if (weapons.isp && weapons.isp.free) { turnGun(dx * 0.006, dy * 0.006); return; }
     const s = settings.sens * 0.0022 / zoom.now * (weapons.scoped ? 1.15 / weapons.def.scope : 1 - weapons.adsT * 0.35);
-    player.yaw -= e.movementX * s;
-    player.pitch -= e.movementY * s;
-  });
+    player.yaw -= dx * s;
+    player.pitch -= dy * s;
+  }
   document.addEventListener('pointerlockchange', () => {
     locked = document.pointerLockElement === renderer.domElement;
     if (!locked && mode === 'play' && !freeLook && !game.friends.open && !game.asking) { input.fire = false; input.ads = false; setMode('paused'); }
@@ -1076,6 +1088,9 @@ async function boot() {
       water.classList.toggle('show', under); game.audio.setFilters(photo.rate || 1, under); game.audio.updateListener(camera);
     },
   });
+  // ---------------- gamepads, Joy-Cons, VR controllers and hand gestures
+  game.ctl = new Controllers(game, { keys, input, touch, pad, drive, turnView, cycle: cycleWeapon, setMode, getMode: () => mode, freeLook: quietLook }); game.ctl.feel(); game.vr = new VR(game, { scene, camera, renderer, input, crouchDrop: 0.64, setMode, getMode: () => mode, loadMap: (id) => loadMap(id), frame: (t, xf) => frame(t, xf), resize: () => resize(), again: () => requestAnimationFrame(frame) });
+  game.handcam = new HandCam(game, { turnView, getMode: () => mode }); game.ctlPanel = new ControlPanel(game, { vr: game.vr, cam: game.handcam });
   $('to-photo').addEventListener('click', () => { game.audio.init(); setMode('photo'); });
   // ---------------- the picture zoom: enlarges what the camera sees, weapon and all; the field of view stays as it is
   const zoom = game.zoom = { want: 1, now: 1, max: 6, t: 0,
@@ -1213,7 +1228,7 @@ async function boot() {
 
   // ---------------- resize
   function resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const w = window.innerWidth, h = window.innerHeight; if (game.vr && game.vr.xr) return; /* the headset decides */
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -1308,6 +1323,7 @@ async function boot() {
     if (player.fly) {
       const fast = k('ShiftLeft') || k('ShiftRight') || touch.sprint ? 34 : 11, cp = Math.cos(player.pitch), up = (k('Space') || touch.hold.has('up') ? 1 : 0) - (k('KeyC') || k('ControlLeft') || touch.hold.has('down') ? 1 : 0);
       wish.set(fx * cy - fz * sy * cp, fz * Math.sin(player.pitch) + up, -fx * sy - fz * cy * cp).multiplyScalar(fast); const q = Math.min(1, 9 * dt); v.x += (wish.x - v.x) * q; v.y += (wish.y - v.y) * q; v.z += (wish.z - v.z) * q;
+      if (game.vr.on) { player.position.x += game.vr.step.x; player.position.z += game.vr.step.z; }
       player.position.x += v.x * dt; player.position.y = Math.max(-20, player.position.y + v.y * dt); player.position.z += v.z * dt; pBody.setNextKinematicTranslation({ x: player.position.x, y: player.position.y + 0.92, z: player.position.z });
       player.grounded = true; player.inWater = false; player.speed = 0; input.jump = false; input.landed = 0; input.speed = 0; input.sprint = false; input.grounded = true; input.strafe = 0; input.air = player.air = 0; input.vy = 0;
       player.pitch = clamp(player.pitch, -1.5, 1.5); player.recoilPitch *= Math.exp(-dt * 6); player.crouchK *= Math.exp(-dt * 9); player.duckK *= Math.exp(-dt * 9); player.eyeOffset = 0; camera.position.set(player.position.x, player.position.y + 1.62, player.position.z); camera.rotation.set(player.pitch + player.recoilPitch, player.yaw, 0); updateFov(dt, false); return;
@@ -1339,6 +1355,7 @@ async function boot() {
       if (!inCanal(ahead.x, ahead.z, -0.1)) v.y = 8.2;
     }
     player.inWater = inWater; game.chuteStep(dt);
+    const real = game.vr.on && dt > 1e-4 ? game.vr.step : null; if (real) { v.x += real.x / dt; v.z += real.z / dt; } /* steps in the real room */
     const wasGrounded = player.grounded, rail = game.map.rail; let mv = rail && (rail.on || rail.tryBoard(v)) ? rail.walk(dt, v, input) : null; if (!mv && (game.ride.on || game.ride.tryEnter(v))) mv = game.ride.walk(dt, v, input); if (!mv) {
     player.low = 0; updateDuck(dt, v.x, v.z); const desired = { x: v.x * dt, y: v.y * dt, z: v.z * dt };
     cc.computeColliderMovement(pCol, desired, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, igroups(GROUP.PLAYER, player.dead ? GROUP.STATIC : GROUP.STATIC | GROUP.NPC | GROUP.RAGDOLL | GROUP.PROP), solidFor);
@@ -1361,6 +1378,7 @@ async function boot() {
     }
     if (desired.y > 0 && mv.y < desired.y * 0.5) v.y = Math.min(v.y, 0);
     player.position.x += mv.x; player.position.y += mv.y; player.position.z += mv.z; }
+    if (real) { v.x -= real.x / dt; v.z -= real.z / dt; }
     if (player.position.y < (game.map.ground ? game.map.ground(player.position.x, player.position.z) - 6 : -8)) { if (game.map.ground) { const p = player.position; game.nudge(0, Math.max(game.map.ground(p.x, p.z), game.map.sea ?? -1e9) + 0.5 - p.y, 0); } else player.reset(); }
     pBody.setNextKinematicTranslation({ x: player.position.x, y: player.position.y + (player.crouch ? CROUCH.mid : player.duck ? 0.78 : 0.92), z: player.position.z });
     player.speed = Math.hypot(mv.x, mv.z) / Math.max(dt, 1e-4);
@@ -1501,7 +1519,7 @@ async function boot() {
       Q.update = i < steps - 1 ? nothing : look; // looking things up only needs the last of several small steps
       game.characters.prePhysics(h);
       game.tools.prePhysics(h);
-      game.carry.prePhysics(h);
+      game.carry.prePhysics(h); game.hands.prePhysics(h);
       game.flora.before(h); game.vehicles.prePhysics(h); game.ordnance.step(h); game.fires.step(h); if (game.map.lava) game.map.lava.step(h); if (game.map.rail) game.map.rail.step(h);
       waterStep(game, h); game.net.step(h);
       beforeStep(); game.wrecks.before(); game.destruction.limits();
@@ -1532,12 +1550,12 @@ async function boot() {
   const water = $('water');
   const slowEl = $('slowmo');
   const xh = $('xhair'), showCross = () => document.body.classList.toggle('no-cross', settings.crosshair === false); showCross();
-  function frame(now) {
-    if (game.halted) return; requestAnimationFrame(frame); if (!game.perf.pace(now)) return; const t0 = performance.now();
+  function frame(now, xf) {
+    if (game.halted) return; const VR_ = game.vr; if (VR_.loop) { if (!xf) return; } else { requestAnimationFrame(frame); if (!game.perf.pace(now)) return; } /* a headset has its own clock */ const t0 = performance.now();
     const rawDt = Math.max(0, (now - last) / 1000);
     const dt = Math.min(game.perf.slow ? 1 / 30 : 0.05, rawDt);
     last = now;
-    time += dt; game.net.tick(rawDt);
+    time += dt; game.net.tick(rawDt); game.handcam.frame(dt); if (VR_.on) VR_.begin(dt, xf); game.ctl.frame(Math.min(0.05, rawDt)); game.hands.joy(dt, mode === 'play');
     fpsAcc += rawDt; fpsN++;
     if (fpsAcc > 0.5) { fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} FPS`; fpsAcc = 0; fpsN = 0; }
     if (game.net.on && (mode === 'bench' || mode === 'main' || mode === 'design' || (mode === 'photo' && !photo.rate))) simulate(dt); // the others do not wait
@@ -1547,6 +1565,7 @@ async function boot() {
       bench.render(renderer);
       return;
     }
+    if (mode === 'loading' && VR_.on) { VR_.wait(VR_.going || 'Loading'); return; }
     if (mode === 'main' || mode === 'loading') return; // the menu covers everything, so the world rests
     if (mode === 'photo') { photo.frame(dt); return; }
     if (mode === 'design') { game.design.frame(dt); return; }
@@ -1564,16 +1583,17 @@ async function boot() {
       if (player.dead) { input.fire = false; input.firePressed = false; input.ads = false; input.reload = false; }
       if (game.vehicles.driving) updateDriver(dt); else updatePlayer(dt);
     }
+    if (VR_.on) game.camera = VR_.aim;
     updateHealth(dt);
     simulate(simDt);
     playerBody.update(dt, player, player.pitch + player.recoilPitch, mode !== 'bench' && mode !== 'desk' && !player.dead && !game.vehicles.driving && !(game.glide && game.glide.ride));
     if (game.vehicles.driving) game.vehicles.camera(camera, player.yaw, player.pitch, 0);
     game.map.update(simDt, game.simTime, camera); game.cabin.update(simDt, camera); game.shakeCam(dt);
-    game.desk.frame(dt); camera.updateMatrixWorld(); game.voicechat.frame(dt); game.board.frame(); game.pcs.frame();
+    game.desk.frame(dt); if (VR_.on) VR_.late(dt); camera.updateMatrixWorld(); game.voicechat.frame(dt); game.board.frame(); game.pcs.frame();
     // hands full: nothing else can be fired or used until it is put down
     if (player.dead && game.carry.busy) game.carry.drop(true);
-    if (game.carry.busy || game.vehicles.driving || game.friends.cuffed) { input.fire = input.firePressed = input.ads = input.adsPressed = input.reload = input.modeToggle = false; }
-    game.legs.frame(dt); weapons.update(dt, input);
+    if (game.carry.busy || (game.hands.bare && !game.vehicles.driving) || game.vehicles.driving || game.friends.cuffed) { input.fire = input.firePressed = input.ads = input.adsPressed = input.reload = input.modeToggle = false; }
+    if (VR_.on) { game.camera = camera; game.legs.frame(dt); game.camera = VR_.aim; } else game.legs.frame(dt); weapons.update(dt, input); if (VR_.on) VR_.swing(dt);
     weapons.updateWorld(simDt);
     if (isMobile) touchHold();
     game.tools.update(dt, input);
@@ -1601,9 +1621,9 @@ async function boot() {
     xh.classList.toggle('ads', weapons.adsT > 0.6);
     document.body.classList.toggle('scoped', !!weapons.scoped && !input.menu); document.body.classList.toggle('melee-out', !!(weapons.def && weapons.def.melee)); zoom.frame(dt);
     // render
-    game.cams.frame(dt);
-    if (!game.finder.isOpen && !(game.desk.on && game.desk.cover)) game.drawWorld(); // the world waits, still, behind the finder's window
-    if (!player.dead && !game.carry.busy && !game.vehicles.driving && !game.friends.cuffed && !game.finder.isOpen && mode !== 'desk') weapons.render(renderer);
+    if (!VR_.xr) game.cams.frame(dt);
+    if (VR_.on) VR_.draw(dt); else game.hands.frame(dt); if (VR_.on) { /* drawn */ } else if (!game.finder.isOpen && !(game.desk.on && game.desk.cover)) game.drawWorld(); // the world waits, still, behind the finder's window
+    if (!VR_.on && !game.hands.bare && !player.dead && !game.carry.busy && !game.vehicles.driving && !game.friends.cuffed && !game.finder.isOpen && mode !== 'desk') weapons.render(renderer);
     xh.style.visibility = player.dead ? 'hidden' : '';
     // clear per-frame edges
     input.firePressed = false; input.adsPressed = false; input.reload = false; input.modeToggle = false; input.jump = false; input.inspect = false;

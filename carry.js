@@ -12,7 +12,7 @@ const REACH = 2.5, ONE_KG = 14, TWO_KG = 55;
 const FREE = igroups(GROUP.PROP, ALL_GROUPS), HELD = igroups(GROUP.PROP, ALL_GROUPS & ~GROUP.PLAYER);
 
 /** One arm in world space: forearm, upper arm and a hand with jointed fingers. Palm faces -Y, fingers point along -Z. */
-class Arm {
+export class Arm {
   constructor(scene, look, side) {
     this.s = side; this.root = new THREE.Group(); this.root.visible = false; scene.add(this.root);
     const skin = new THREE.MeshStandardMaterial({ color: look.skin, roughness: 0.72 }), hm = look.glove ? new THREE.MeshStandardMaterial({ color: look.glove, roughness: 0.6 }) : skin;
@@ -46,7 +46,7 @@ class Arm {
 
 export class CarrySystem {
   constructor(game) { this.game = game; this.held = null; this.loose = []; this.charge = 0; this.charging = false; this.k = 0; this.aim = null; this.arms = null; this.model = null; this.keys = document.getElementById('useprompt'); this.last = ''; }
-  get busy() { return !!(this.held || (this.game.sheets && this.game.sheets.hand)); }
+  get busy() { return !!(this.held || (this.game.sheets && this.game.sheets.hand) || (this.game.hands && this.game.hands.taken)); }
   hands() {
     const id = this.game.look; if (this.arms && this.model === id) return this.arms; if (this.arms) this.arms.forEach((a) => a.dispose());
     const look = getArchetypeLook(id); this.model = id; return (this.arms = [new Arm(this.game.scene, look, 1), new Arm(this.game.scene, look, -1)]);
@@ -123,7 +123,7 @@ export class CarrySystem {
     d.x -= v.x; d.y -= v.y; d.z -= v.z; const cap = Math.min(140, F) * h * 1.6; if (d.length() > cap) d.setLength(cap); b.setLinvel({ x: v.x + d.x, y: v.y + d.y, z: v.z + d.z }, true);
     const r = b.rotation(), e = goalQ.multiply(_q.set(r.x, r.y, r.z, r.w).invert()); if (e.w < 0) { e.x *= -1; e.y *= -1; e.z *= -1; e.w *= -1; } const an = 2 * Math.acos(clamp(e.w, -1, 1)), sn = Math.sqrt(Math.max(1e-9, 1 - e.w * e.w)), w = Math.min(10, an * 13) / sn, av = b.angvel(), k = Math.min(1, h * (H.hands === 2 ? 26 : 16) / (1 + m * 0.03)); b.setAngvel({ x: av.x + (e.x * w - av.x) * k, y: av.y + (e.y * w - av.y) * k, z: av.z + (e.z * w - av.z) * k }, true);
   }
-  drop(quiet) { const H = this.held; if (!H) { if (this.game.sheets && this.game.sheets.hand) { this.game.sheets.letGo(); this.after(); } return; } this.held = null; this.release(H.prop, 0.05); const b = H.prop.body; if (b.isValid()) { const v = b.linvel(), l = Math.hypot(v.x, v.y, v.z); if (l > 3) b.setLinvel({ x: v.x * 3 / l, y: v.y * 3 / l, z: v.z * 3 / l }, true); } if (!quiet) this.sound(H.prop, 0.2); this.after(); }
+  drop(quiet) { const H = this.held; if (!H && this.game.hands && this.game.hands.taken) { this.game.hands.drop(this.game.hands.R); return; } if (!H) { if (this.game.sheets && this.game.sheets.hand) { this.game.sheets.letGo(); this.after(); } return; } this.held = null; this.release(H.prop, 0.05); const b = H.prop.body; if (b.isValid()) { const v = b.linvel(), l = Math.hypot(v.x, v.y, v.z); if (l > 3) b.setLinvel({ x: v.x * 3 / l, y: v.y * 3 / l, z: v.z * 3 / l }, true); } if (!quiet) this.sound(H.prop, 0.2); this.after(); }
   release(p, t) { p.held = p.carried = false; if (p.body.isValid()) { p.body.setGravityScale(1, true); this.loose.push({ p, t, r: this.rate(p).size ? this.rate(p).size[2] * 0.5 : 0.4 }); } this.charging = false; this.charge = 0; }
   after() { this.k = 0; this.body(false); const w = this.game.weapons; if (w && w.cur && w.state !== 'equip') w.setState('equip', 0.35); }
   body(on) { if (!on || !this.held) { this.turnOn = this.turnKey = false; document.body.classList.remove('carry-turn'); } document.body.classList.toggle('carrying', on && !!this.held); }
@@ -154,7 +154,7 @@ export class CarrySystem {
     }
     this.k -= dt; if (this.k > 0) return; this.k = 0.1; const a = this.aim = on && !H && !S ? this.look() : null, cls = document.body.classList; cls.toggle('can-grab', !!(a && (a.hands || a.sheet))); cls.toggle('carrying', !!H); cls.toggle('one-hand', !!(H && H.hands === 1)); cls.toggle('can-swap', !!(H && H.one)); cls.toggle('has-paper', !!S);
     const lid = on ? this.lidOf() : null, lt = lid && ((lid.shut ? 'Open ' : 'Close ') + (lid.name || 'lid')); cls.toggle('has-lid', !!lid); const rows = []; if (use) rows.push(['E', use.text]); if (lid) rows.push(['L', lt + ' (hold: by hand)']); if (H) { rows.push(['F', 'Put down'], ['Click', 'Throw (hold for harder)'], ['R', 'Hold and move the mouse: turn it']); if (H.one) rows.push(['H', H.hands === 1 ? 'Two hands' : 'One hand']); } else if (S) rows.push(['F', 'Put down']); else if (a && a.hands && !a.sheet) rows.push(['F', a.hands === 1 ? 'Pick up' : 'Pick up (two hands)']); else if (a && a.why) rows.push(['', a.why]);
-    if (!on) rows.length = 0; const s = JSON.stringify(rows); if (s === this.last) return; this.last = s; const el = this.keys; if (!el) return; el.classList.toggle('show', rows.length > 0); el.textContent = ''; for (const [k, t] of rows) { if (k) { const b = document.createElement('b'); b.textContent = k; el.append(b); } const e = document.createElement('span'); e.textContent = t; el.append(e); }
+    if (!on) rows.length = 0; const s = JSON.stringify(rows) + (g.ctl && g.ctl.on ? g.ctl.kind : ''); if (s === this.last) return; this.last = s; const el = this.keys; if (!el) return; el.classList.toggle('show', rows.length > 0); el.textContent = ''; for (const [k, t] of rows) { if (k) { const b = document.createElement('b'); b.textContent = g.ctl && g.ctl.on ? g.ctl.hint(k) : k; el.append(b); } const e = document.createElement('span'); e.textContent = t; el.append(e); }
     const ub = document.querySelector('.tbtn.use span'); if (ub && use) ub.textContent = use.text; const lb = lid && document.querySelector('.tbtn.lid span'); if (lb) lb.textContent = lt.toUpperCase(); const hb = document.querySelector('.tbtn.hands span'); if (hb && H) hb.textContent = H.hands === 1 ? '2 HANDS' : '1 HAND'; const gb = document.querySelector('.tbtn.grab span'); if (gb) gb.textContent = H || S ? 'DROP' : 'GRAB';
   }
   /** How much a load slows the player down. */

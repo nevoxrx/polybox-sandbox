@@ -736,6 +736,7 @@ export class WeaponSystem {
   }
 
   equip(id) {
+    if (this.game.hands) this.game.hands.bare = false;
     this.isp = null;
     if (!WEAPONS[id] || (WEAPONS[id].needsAssembly && !this.unlocked[id])) return false;
     if (this.cur === id && this.state !== 'equip') return true;
@@ -809,6 +810,7 @@ export class WeaponSystem {
 
   /** Map a viewmodel-space point to the world so world FX line up with the rendered viewmodel. */
   vmToWorld(p, out) {
+    if (this.vr) return out.copy(p); /* in VR the gun is in the world already */
     const cam = this.game.camera;
     const d = Math.max(0.05, -p.z);
     const tv = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
@@ -838,7 +840,7 @@ export class WeaponSystem {
     const right = _u.set(1, 0, 0).applyQuaternion(cam.quaternion).clone();
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
     const moving = Math.min(1, g.player.speed / 5);
-    const spread = THREE.MathUtils.lerp(d.spread, d.adsSpread, this.adsT) * (1 + moving * 0.8) + (d.pellets === 1 ? this.heat * 0.002 : 0);
+    const spread = THREE.MathUtils.lerp(d.spread, d.adsSpread, this.vr ? this.vr.steady() : this.adsT) * (1 + moving * 0.8) + (d.pellets === 1 ? this.heat * 0.002 : 0);
     const hits = [];
     const C = MAP.canal;
     for (let p = 0; p < d.pellets; p++) {
@@ -1123,7 +1125,7 @@ export class WeaponSystem {
     this.adsT = clamp(this.adsT + (wantAds ? dt * 7 : -dt * 6), 0, 1);
     const sprinting = input.sprint && input.speed > 4 && !wantAds;
     this.sprintT = clamp(this.sprintT + (sprinting && !input.fire ? dt * 5 : -dt * 7), 0, 1);
-    this.inspect(input, wantAds || sprinting || d.art, dt); input.modeToggle = this.isp ? false : input.modeToggle;
+    if (!this.vr) this.inspect(input, wantAds || sprinting || d.art, dt); else { this.isp = null; this.ispK = 0; } input.modeToggle = this.isp ? false : input.modeToggle;
     if (input.modeToggle && d.modes && !isTool) {
       this.semi = !this.semi;
       mechClick(g, 2200, 0.03, 0.3);
@@ -1404,16 +1406,17 @@ export class WeaponSystem {
       sight.z + P.pos.z + kz * 0.25 * (1 - this.adsT * 0.4),
     ).sub(sl);
     if (this.ispK > 0) { const m = this.middle(gm), c = _w.copy(m.c).applyQuaternion(off); this.gunRoot.position.lerp(_u.set(m.x + P.pos.x, m.y + P.pos.y, m.z + P.pos.z + kz * 0.2).sub(c), this.ispK); }
+    if (this.vr) this.vr.pose(this, P, kz, kr, kroll);
     this.gunRoot.updateMatrixWorld(true);
-    if (d.art && g.art) { g.art.update(dt, input); g.art.pose(this, dt, input); lhA = g.art.lh; lhB = null; }
+    if (d.art && g.art) { g.art.update(dt, input); if (!this.vr) g.art.pose(this, dt, input); lhA = g.art.lh; lhB = null; }
     // muzzle flash timer
     if (this.flashT > 0) {
       this.flashT -= dt;
       if (this.flashT <= 0) { this.flash.visible = false; this.flashLightVM.intensity = 0; }
     }
     // looking through a scope: the weapon gives way to the scope picture
-    this.scoped = !!d.scope && this.adsT > 0.82 && !g.player.dead;
-    this.gunRoot.visible = !this.scoped;
+    this.scoped = !!d.scope && this.adsT > 0.82 && !g.player.dead && !this.vr;
+    this.gunRoot.visible = this.vr ? this.vr.armed : !this.scoped;
     for (const arm of this.arms) for (const o of [arm.hand, arm.fore, arm.upper]) o.visible = !this.scoped;
     g.muzzleLight.intensity = Math.max(0, g.muzzleLight.intensity - dt * 900);
     if (!isTool && !d.melee && !d.art && this.heat > 0.6 && Math.random() < dt * this.heat * 5) {
@@ -1424,13 +1427,14 @@ export class WeaponSystem {
     // hands
     const rhTarget = gm.A.grip.getWorldPosition(this.rh);
     if (P.rh > 0 && gm.A.boltHandle) rhTarget.lerp(gm.A.boltHandle.getWorldPosition(new THREE.Vector3()), P.rh);
-    const pa = lhA instanceof THREE.Vector3 ? _w.copy(lhA) : lhA.getWorldPosition(_w);
+    const pa = lhA instanceof THREE.Vector3 ? _w.copy(this.vr ? this.vr.fromView(lhA) : lhA) : lhA.getWorldPosition(_w);
     if (lhB) {
-      const pb = lhB instanceof THREE.Vector3 ? lhB.clone() : lhB.getWorldPosition(new THREE.Vector3());
+      const pb = lhB instanceof THREE.Vector3 ? (this.vr ? this.vr.fromView(lhB) : lhB).clone() : lhB.getWorldPosition(new THREE.Vector3());
       this.lh.copy(pa).lerp(pb, lhK);
     } else this.lh.copy(pa);
-    this.placeArm(this.arms[0], rhTarget, new THREE.Vector3(0.24, -0.46, 0.25), new THREE.Vector3(0.07, -0.19, 0.24));
-    if (d.art) this.placeArm(this.arms[1], this.lh, new THREE.Vector3(-0.36, -0.40, 0.05), new THREE.Vector3(-0.27, -0.10, 0.06));
+    if (this.vr) this.vr.arms(this, rhTarget, this.lh);
+    else this.placeArm(this.arms[0], rhTarget, new THREE.Vector3(0.24, -0.46, 0.25), new THREE.Vector3(0.07, -0.19, 0.24));
+    if (this.vr) { /* placed already */ } else if (d.art) this.placeArm(this.arms[1], this.lh, new THREE.Vector3(-0.36, -0.40, 0.05), new THREE.Vector3(-0.27, -0.10, 0.06));
     else this.placeArm(this.arms[1], this.lh, new THREE.Vector3(-0.26, -0.46, 0.2), new THREE.Vector3(-0.11, -0.2, 0.2));
     this.arms[1].shellInHand.visible = P.shell && !gm.revolver;
     this.arms[1].roundInHand.visible = P.shell && !!gm.revolver;

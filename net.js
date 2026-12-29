@@ -301,9 +301,20 @@ export class Net {
 
   /* ------------------------------------------------ loose things ------------------------------------------------ */
   propRows(add, max) {
-    const g = this.g, L = [], now = real(), hold = [g.carry.held && g.carry.held.prop, g.tools.held && g.tools.held.prop]; for (const p of hold) if (p && p.nid) { this.claim(p, 1.2); p.nHold = now; } const tied = this.tied(); const rest = [];
+    const g = this.g, L = [], now = real(), hold = [g.carry.held && g.carry.held.prop, g.tools.held && g.tools.held.prop, ...(g.hands ? g.hands.props() : [])]; for (const p of hold) if (p && p.nid) { this.claim(p, 1.2); p.nHold = now; } const tied = this.tied(); const rest = [];
     for (const p of g.map.props) { if (!p.nid || p.car || p.still || p.frag || p.asChild || !p.body.isValid()) continue; const b = p.body, up = b.isDynamic() && !b.isSleeping(); if (!up && !p.nLive) continue; if (tied.has(p) && p.nPin !== this.me) { p.nPin = this.me; this.send('pin', p.nid); } else if (!tied.has(p) && p.nPin === this.me) { p.nPin = null; this.send('pin', p.nid + '!'); } if (this.owner(p) !== this.me) { p.nLive = 0; continue; } const t = b.translation(), a = p.nSent, d = a ? Math.hypot(t.x - a[0], t.y - a[1], t.z - a[2]) : 1, q = b.rotation(), tw = a ? Math.abs(q.x * a[3] + q.y * a[4] + q.z * a[5] + q.w * a[6]) : 0; if (!up || (p.nLive && d < 0.004 && tw > 0.9998 && now - p.nT > 0.7)) { p.nLive = 0; rest.push([p.nid, ...pose(b), p.frozen ? 1 : 0]); p.nSent = pose(b); continue; } if (d < 0.006 && tw > 0.9997 && !hold.includes(p)) continue; L.push([hold.includes(p) ? -1 : g.player.position.distanceToSquared(t), p]); }
     if (rest.length) this.send('rest', rest.slice(0, 40)); if (!L.length) return; L.sort((x, y) => x[0] - y[0]); const k0 = L.length > max ? this.propAt % L.length : 0; for (let i = 0; i < Math.min(max, L.length); i++) { const p = L[i === 0 ? 0 : (k0 + i) % L.length][1], b = p.body, v = b.linvel(), P = pose(b); if (!add('q', [p.nid, ...P.map((x, j) => (j < 3 ? r2(x) : r2(x))), r2(v.x), r2(v.y), r2(v.z), p.nOwn && p.nOwn.id === this.me ? 1 : 0])) break; p.nSent = P; p.nLive = 1; p.nT = now; } if (L.length > max) this.propAt += max - 1;
+  }
+  /** People who are held by a hand or by the physics gun: where the part that is held is, told to all while it lasts, and how fast it was let go. */
+  pulls(now) {
+    if (now - (this.pullT || 0) < (this.link.rate < 15 ? 0.2 : 0.1)) return; this.pullT = now; const g = this.g, L = [], T = g.tools.held, on = new Map(); if (g.hands) for (const h of g.hands.list) if (h.held && h.held.kind === 'rag') L.push([h.held.npc, h.held.part, h.held.body]); if (T && T.ragdoll && T.info && T.info.npc) L.push([T.info.npc, T.info.part, T.body]);
+    for (const [n, part, b] of L) { if (!n.nid || on.has(n) || !b.isValid() || (n.net && n.net.player)) continue; const t = b.translation(), v = b.linvel(); on.set(n, b); this.send('np', [n.nid, part, r2(t.x), r2(t.y), r2(t.z), r2(v.x), r2(v.y), r2(v.z)]); }
+    for (const [n, b] of this.pulled || []) if (!on.has(n) && n.nid && b.isValid()) { const v = b.linvel(); this.send('np', [n.nid, 0, 0, 0, 0, r2(v.x), r2(v.y), r2(v.z)]); } this.pulled = on;
+  }
+  /** Another player's hand pulls at somebody here. */
+  tug(n, h, now) {
+    const I = n.nPull, R = n.ragdoll, q = I && R && R.parts[I.part], b = q && q.body; if (!b || !b.isValid() || now - I.t > 0.7 || !this.g.characters.npcs.includes(n) || (this.g.hands && this.g.hands.holds(n))) { n.nPull = null; this.tugs.delete(n); return; } const t = b.translation(), d = _a.copy(I.p).addScaledVector(I.v, Math.min(0.2, now - I.t)); d.x -= t.x; d.y -= t.y; d.z -= t.z;
+    if (d.length() > 2.5) { for (const k of [...Object.values(R.parts).map((x) => x.body), ...(R.links || [])]) if (k && k.isValid()) { const u = k.translation(); k.setTranslation({ x: u.x + d.x, y: u.y + d.y, z: u.z + d.z }, true); } return; } d.multiplyScalar(Math.min(16, 0.7 / h)); if (d.length() > 11) d.setLength(11); b.setLinvel({ x: d.x, y: d.y, z: d.z }, true);
   }
   /** Everything that hangs together by welds, ropes or axles of this player's moves as one here, so it is told from here. */
   tied() { const S = new Set(), T = this.g.tools; for (const c of T.constraints) for (const b of [c.a, c.b]) if (b && b !== T.worldBody && b.isValid()) { const p = T.propOfBody(b); if (p && p.nid && (!p.nPin || p.nPin === this.me)) S.add(p); } return S; }
@@ -320,7 +331,7 @@ export class Net {
   /** Before every step: put what others move where they say it is. */
   step(h) {
     if (!this.on) return; const now = real(), gap = now - (this.stepT || now); this.stepT = now; if (gap > 0.3) this.froze(gap, now); for (const p of this.moving) { const I = p.nIn, b = p.body; if (!I || !b.isValid() || now - I.t > 0.7) { this.moving.delete(p); p.nIn = null; continue; } if (!b.isDynamic()) continue; const t = b.translation(), g = _a.copy(I.p).addScaledVector(I.v, Math.min(0.25, now - I.t)), d = Math.hypot(g.x - t.x, g.y - t.y, g.z - t.z), k = d > 2.5 ? 1 : Math.min(1, h * 14); b.setTranslation({ x: t.x + (g.x - t.x) * k, y: t.y + (g.y - t.y) * k, z: t.z + (g.z - t.z) * k }, true); _q.copy(b.rotation()).slerp(I.q, k); b.setRotation(_q, true); b.setLinvel(I.v, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); }
-    for (const c of this.g.vehicles.cars.list) if (c.rail instanceof NetRail) { if (!c.body.isValid()) continue; if (c.rail.stale(now)) c.rail.off(); else c.rail.step(h); } for (const v of this.g.vehicles.list) if (v.nIn) this.machine(v, h, now);
+    if (this.tugs) for (const n of this.tugs) this.tug(n, h, now); for (const c of this.g.vehicles.cars.list) if (c.rail instanceof NetRail) { if (!c.body.isValid()) continue; if (c.rail.stale(now)) c.rail.off(); else c.rail.step(h); } for (const v of this.g.vehicles.list) if (v.nIn) this.machine(v, h, now);
   }
 
   /* ------------------------------------------------ vehicles ------------------------------------------------ */
@@ -347,7 +358,7 @@ export class Net {
 
   /* ------------------------------------------------ every frame ------------------------------------------------ */
   update(dt) {
-    if (!this.on) return; const g = this.g, now = real(), taken = new Set();
+    if (!this.on) return; const g = this.g, now = real(), taken = new Set(); if (this.live) this.pulls(now);
     for (const P of this.players.values()) {
       if (!P.map || !this.live) continue; if (!P.npc && P.tr.t > 0 && now - P.tr.t < 3 && !P.dead) this.play(P); const n = P.npc; if (!n) continue; if (!g.characters.npcs.includes(n)) { P.npc = null; P.seat = null; continue; } if (P.dead) { if (n.alive) { P.down = true; this.act(() => { n.net.fall = true; n.toRagdoll('player'); n.net.fall = false; }); if (n.ragdoll) for (const q of Object.values(n.ragdoll.parts)) if (q.body.isValid()) q.body.setLinvel({ x: P.tr.v.x, y: P.tr.v.y, z: P.tr.v.z }, true); } P.seat = null; continue; } if (!n.alive) { this.unplay(P); continue; }
       const R = P.ride; if (R && R[1] >= 0) { const p = this.find(R[0]), c = p && (p.car || p.veh); if (c && c.seats) { const s = c.seats[R[1]] || c.seats.find((q) => q.drive); if (s && (!P.seat || P.seat.s !== s)) { if (n.seat) g.ride.unseat(n); if (s.who && s.who !== n && !s.who.net) g.ride.unseat(s.who); if (!s.who || s.who === n) { g.ride.seat(n, c, s); if (n.seat) n.seat.keep = true; P.seat = { c, s }; } } n.root.visible = !c.isBike || true; } else if (c) P.seat = { c, s: { drive: true } }; n.root.visible = !(c && !c.seats); } else { if (P.seat) { P.seat = null; if (n.seat) g.ride.unseat(n); n.body.setBodyType(g.RAPIER.RigidBodyType.KinematicPositionBased, true); P.tr.cur.copy(P.tr.p); } n.root.visible = true; } if (!n.seat) this.arm(P); else if (P.wOn) { P.w = null; this.arm(P); }
@@ -405,6 +416,11 @@ const HEAR = {
   pg(P, d, h) {
     const id = Array.isArray(d) && id0(d[0]); if (!id || (id !== P.id && !h && !this.pvp && this.mode !== 'rp')) return; const q = V(num(d[3], -2, 2), num(d[4], -2, 2), num(d[5], -2, 2)), v = V(num(d[6], -1, 1), num(d[7], -1, 1), num(d[8], -1, 1)); if (v.lengthSq() < 0.05) return; const T = id === this.me ? null : this.players.get(id), k = txt(d[1], 1), x = d[10] && typeof d[10] === 'object' ? d[10] : {}, put = (n) => this.act(() => this.g.gore.told(n, k, txt(d[2], 12), q, v.normalize(), num(d[9], 0, 1e6), x));
     if (T) { if (T.npc) put(T.npc); } else if (id === this.me) this.g.player.wound(put, k);
+  },
+  np(P, d) {
+    if (!Array.isArray(d)) return; const n = (this.host ? this.known : this.people).get(d[0]); if (!n || n.boss) return; const v = V(num(d[5], -25, 25), num(d[6], -25, 25), num(d[7], -25, 25));
+    if (d[1] === 0) { n.nPull = null; const R = n.ragdoll; if (R && !n.alive) { n.daze = Math.max(n.daze || 0, this.g.simTime + 0.8); if (v.length() > 1.5) for (const k of [...Object.values(R.parts).map((x) => x.body), ...(R.links || [])]) if (k && k.isValid() && k.isDynamic()) k.setLinvel({ x: v.x, y: v.y, z: v.z }, true); } return; }
+    const part = txt(d[1], 14); if (this.host && n.alive) n.toRagdoll('grabbed', { living: true }); if (!n.ragdoll || !Object.hasOwn(n.ragdoll.parts, part)) return; n.nPull = { part, p: V(num(d[2]), num(d[3], -500), num(d[4])), v, t: real() }; (this.tugs ||= new Set()).add(n);
   },
   nk(P, d) { if (!this.host || !Array.isArray(d)) return; const n = this.known.get(d[0]); if (n && n.alive && !n.boss) n.toRagdoll(txt(d[1], 12), { living: true }); },
   ask(P, d) { if (!this.host || !d || !Array.isArray(d.p)) return; const a = ARCH.get(txt(d.a, 40)), g = this.g; if (!a || a.locked) return; const t = real(); if (t < (P.askT || 0)) return; P.askT = t + 0.15; const n = g.characters.spawn(a.id, V(num(d.p[0]), num(d.p[1], -500), num(d.p[2])), num(d.p[3], -7, 7), { seed: num(d.s, 0, 1e9) | 0 || undefined, dye: d.d && typeof d.d === 'object' ? d.d : undefined }); if (!n) return; n.nBy = P.id; if (typeof d.n === 'string') g.friends.mind(n).name = txt(d.n, 24); if (typeof d.w === 'string' && WEAPONS[d.w]) g.friends.arm(n, d.w); if (Array.isArray(d.c)) { const p = this.find(id0(d.c[0])), c = p && p.car, s = c && c.seats && c.seats[num(d.c[1], 0, 2000) | 0]; if (s && !s.who && s.eye) g.crew.put(n, c, { s, k: s.drive ? 'pilot' : s.gun ? 'gun' : s.cabin ? 'cabin' : 'co' }); } },

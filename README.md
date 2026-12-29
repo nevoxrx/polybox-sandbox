@@ -20,6 +20,17 @@ Voice chat: press O (hold to talk, tap to switch) or the microphone button on a 
 
 IP cameras, `cam_scan.py` and Windows 12 on the gaming PC are make-believe: the scanner only knows camera props that players put down on the same server.
 
+## VR, controllers and hands
+
+Main menu, "VR and controllers". Every button and every gesture can be given another job there.
+
+- VR headsets such as Meta Quest: open the website in the browser of the headset and press Enter VR. Hands and controllers pick up things and people, a menu board spawns everything.
+- Phones: "Phone in a viewer" splits the picture for a simple phone viewer.
+- Gamepads and Joy-Cons work through the browser. The motion sensors of Joy-Cons need Chrome or Edge on a computer. They measure turning and swinging, not where the hand is in the room.
+- Camera: play with bare hands and gestures. The pictures are looked at on the device, in `handworker.js`, which blocks every request to other servers, usage statistics of the library included.
+
+The gore effects live in `wrathbloodEngine.js` (the wrathblood engine); all its numbers are in `WrathbloodConfig`.
+
 ## Made with
 
-Three.js, Rapier and PeerJS. Sounds and other sources are listed under Credits in the main menu.
+Three.js, Rapier, PeerJS and MediaPipe Tasks (Apache License 2.0, see the folder `mediapipe`). Sounds and other sources are listed under Credits in the main menu.

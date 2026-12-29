@@ -63,7 +63,7 @@ let saved = () => [];
 /** Where the saved characters come from. */
 export function savedFriends(f) { saved = f; }
 export function forgetCatalogue(all = false) { delete CACHE.npcs; if (all) for (const k in CACHE) delete CACHE[k]; }
-function catalogue(tab) {
+export function catalogue(tab) {
   const n = propTypes().length; if (CACHE[tab] && CACHE[tab].n === n) return CACHE[tab];
   const c = makeCatalogue(tab); c.n = n; return CACHE[tab] = c;
 }
