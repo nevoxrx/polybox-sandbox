@@ -86,6 +86,7 @@ import { ControlPanel } from './ctlpanel.js';
 const $ = (id) => document.getElementById(id);
 /** ?quick skips the splash and the menus and goes straight to the first map. */
 const QUICK = new URLSearchParams(location.search).has('quick');
+window.__up = true; // every module has arrived: index.html stops watching
 const loadBar = $('load-bar');
 const loadText = $('load-text');
 const setLoad = (p, t) => { loadBar.style.width = `${Math.round(p * 100)}%`; if (t) loadText.textContent = t; };

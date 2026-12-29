@@ -43,4 +43,4 @@ The gore effects live in `wrathbloodEngine.js` (the wrathblood engine); all its 
 
 ## Made with
 
-Three.js, Rapier, PeerJS, three-bvh-csg and three-mesh-bvh (MIT licence, (c) Garrett Johnson) and MediaPipe Tasks (Apache License 2.0, see the folder `mediapipe`). Sounds and other sources are listed under Credits in the main menu.
+Three.js (MIT licence), Rapier (Apache License 2.0), both in the folder `vendor`, PeerJS, three-bvh-csg and three-mesh-bvh (MIT licence, (c) Garrett Johnson) and MediaPipe Tasks (Apache License 2.0, see the folder `mediapipe`). Sounds and other sources are listed under Credits in the main menu.
