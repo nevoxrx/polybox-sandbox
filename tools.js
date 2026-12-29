@@ -1249,7 +1249,7 @@ export class ToolSystem {
   explode(pos, power = 1, radius = 7, src = null) {
     const g = this.game; if (g.snow && g.snow.on) g.snow.crater(pos.x, pos.y, pos.z, clamp(0.35 + radius * 0.16 * Math.sqrt(power), 0.4, 9));
     if (src && g.map.props.includes(src)) g.map.removeProp(src); if (g.friends && power > 0.3) g.friends.note('explosion', { at: pos.clone() });
-    const R2 = radius * radius, big = []; g.flora.blast(pos, power, radius); if (g.crowd) g.crowd.blast(pos, power, radius); if (g.map.folk) g.map.folk.blast(pos, power, radius); if (g.stock) g.stock.blast(pos, power, radius);
+    if (g.wrathblood) g.wrathblood.push(pos, power, radius); const R2 = radius * radius, big = []; g.flora.blast(pos, power, radius); if (g.crowd) g.crowd.blast(pos, power, radius); if (g.map.folk) g.map.folk.blast(pos, power, radius); if (g.stock) g.stock.blast(pos, power, radius);
     // props: shoved outward, explosives chain-react
     for (const p of g.map.props.slice()) {
       const t = toV(p.body.translation());

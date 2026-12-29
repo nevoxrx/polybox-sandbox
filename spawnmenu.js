@@ -272,7 +272,7 @@ export class SpawnMenu {
     document.getElementById('opt-destroy').addEventListener('change', (e) => this.h.onToggle('destruction', e.target.checked));
     document.getElementById('opt-pdmg').addEventListener('change', (e) => this.h.onToggle('playerDamage', e.target.checked));
     document.getElementById('opt-retfire').addEventListener('change', (e) => this.h.onToggle('npcReturnFire', e.target.checked));
-    for (const [id, fn] of [['btn-decals', 'onClearDecals'], ['btn-ragdolls', 'onClearRagdolls'], ['btn-npcs', 'onRemoveNPCs'], ['btn-props', 'onClearProps'], ['btn-ammo', 'onRefill'], ['btn-reset', 'onReset'], ['btn-constraints', 'onClearConstraints'], ['btn-physgun', 'onPhysgun'], ['btn-toolgun', 'onToolgun']]) {
+    for (const [id, fn] of [['btn-decals', 'onClearDecals'], ['btn-gore', 'onGoreTest'], ['btn-ragdolls', 'onClearRagdolls'], ['btn-npcs', 'onRemoveNPCs'], ['btn-props', 'onClearProps'], ['btn-ammo', 'onRefill'], ['btn-reset', 'onReset'], ['btn-constraints', 'onClearConstraints'], ['btn-physgun', 'onPhysgun'], ['btn-toolgun', 'onToolgun']]) {
       document.getElementById(id).addEventListener('click', () => { this.game.audio.ui(); if (this.h[fn]) this.h[fn](); });
     }
     this.setTab(this.tab);
@@ -507,7 +507,7 @@ export class SpawnMenu {
     set('opt-fov', s.fov);
     set('opt-slow', s.slowmo);
     { const [q, r] = lookOf(s.quality, s.fps); set('opt-qual', q); document.getElementById('opt-qual-v').textContent = LOOKS[q][1]; set('opt-fps', r); document.getElementById('opt-fps-v').textContent = RATES[r][1]; }
-    set('opt-sens', s.sens); set('opt-wind', s.wind ?? 1); document.getElementById('opt-wind-v').textContent = WINDS[s.wind ?? 1][0]; set('opt-gore', s.gore ?? 2); document.getElementById('opt-gore-v').textContent = GORE[s.gore ?? 2][0]; set('opt-crowd', s.crowd ?? 3); document.getElementById('opt-crowd-v').textContent = SIZES[s.crowd ?? 3][0];
+    set('opt-sens', s.sens); set('opt-wind', s.wind ?? 1); document.getElementById('opt-wind-v').textContent = WINDS[s.wind ?? 1][0]; set('opt-gore', s.gore ?? 3); document.getElementById('opt-gore-v').textContent = GORE[s.gore ?? 3][0]; set('opt-crowd', s.crowd ?? 3); document.getElementById('opt-crowd-v').textContent = SIZES[s.crowd ?? 3][0];
     document.getElementById('opt-fov-v').textContent = `${s.fov}°`;
     document.getElementById('opt-slow-v').textContent = `${s.slowmo.toFixed(2)}x`;
     document.getElementById('opt-sens-v').textContent = s.sens.toFixed(1);

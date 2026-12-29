@@ -663,7 +663,7 @@
     <div class="mm-row"><span>Picture quality</span><span id="mo-qual-v"></span></div><input type="range" id="mo-qual" min="0" max="3" step="1" aria-label="Picture quality">
     <div class="mm-row"><span>Pictures per second</span><span id="mo-fps-v"></span></div><input type="range" id="mo-fps" min="0" max="4" step="1" aria-label="Pictures per second">
     <div class="mm-row"><span>People on the maps</span><span id="mo-crowd-v"></span></div><input type="range" id="mo-crowd" min="0" max="4" step="1" aria-label="People on the maps">
-    <div class="mm-row"><span>Blood and injuries</span><span id="mo-gore-v"></span></div><input type="range" id="mo-gore" min="0" max="2" step="1" aria-label="Blood and injuries">
+    <div class="mm-row"><span>Blood and injuries</span><span id="mo-gore-v"></span></div><input type="range" id="mo-gore" min="0" max="3" step="1" aria-label="Blood and injuries">
     <h3>Voice chat</h3>
     <div class="mm-row"><span>Loudness of the others</span><span id="mo-voice-v"></span></div><input type="range" id="mo-voice" min="0" max="2.6" step="0.1" aria-label="Loudness of the others">
     <div class="mm-row"><span>Your microphone</span><span id="mo-mic-v"></span></div><input type="range" id="mo-mic" min="0.2" max="3" step="0.1" aria-label="Your microphone">
@@ -711,6 +711,7 @@
       <div><kbd>X</kbd> Kick &nbsp;<kbd>N</kbd> Stomp (hold for power)</div>
       <div><kbd>P</kbd> Point at something, then tell people what to do with it</div>
       <div><kbd>I</kbd> Inspect weapon (hold: turn it)</div>
+      <div><kbd>F9</kbd> Test the wrathblood engine</div>
     </div>
     <button id="start-btn">
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg>
@@ -943,6 +944,7 @@
           <h5>Cleanup</h5>
           <div class="btns">
             <button class="gbtn" id="btn-decals"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21l7-7M14 4l6 6-8 8H6v-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Clear Decals and Blood</button>
+            <button class="gbtn" id="btn-gore"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Test Wrathblood Engine</button>
             <button class="gbtn" id="btn-ragdolls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Clear Ragdolls and Debris</button>
             <button class="gbtn" id="btn-npcs"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="currentColor"/><path d="M2 20c0-3.6 3-6 7-6s7 2.4 7 6z" fill="currentColor"/><path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2"/></svg>Remove All NPCs</button>
             <button class="gbtn" id="btn-props"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9l8 8M16 9l-8 8" stroke="currentColor" stroke-width="2"/></svg>Remove Spawned Props</button>
@@ -974,8 +976,8 @@
           <input type="range" id="opt-fps" min="0" max="4" step="1" value="1">
           <div class="row"><span>People on the maps</span><b id="opt-crowd-v">Overcrowded</b></div>
           <input type="range" id="opt-crowd" min="0" max="4" step="1" value="3">
-          <div class="row"><span>Blood and injuries</span><b id="opt-gore-v">Realistic</b></div>
-          <input type="range" id="opt-gore" min="0" max="2" step="1" value="2">
+          <div class="row"><span>Blood and injuries</span><b id="opt-gore-v">High</b></div>
+          <input type="range" id="opt-gore" min="0" max="3" step="1" value="3">
           <p class="note">Aircraft, smoke, fire and leaves all feel it.</p>
         </div>
         <div class="rpane" data-rpane="ai">

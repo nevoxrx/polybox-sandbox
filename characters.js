@@ -3,10 +3,11 @@
 // and Web Audio formant-synthesised vocal groans.
 import * as THREE from 'three';
 import {
-  GROUP, igroups, MAP, inCanal, waterTop, rand, clamp, ParticleSystem, softDotTexture,
+  GROUP, igroups, MAP, inCanal, waterTop, rand, clamp,
 } from './map.js';
 
 import { Gore } from './gore.js';
+import { WrathbloodEngine, typeOf } from './wrathbloodEngine.js';
 import {
   PARTS, LEG, BODY, PART_NAMES, ARCHETYPES, NPC_CATEGORIES, ARCH_BY_ID, isUnlocked, unlockCharacter, redeemCode, LINEUP, resolveLook, getArchetypeLook, buildCharacter, freeBuilt } from './outfits.js';
 
@@ -121,11 +122,6 @@ export function fleshSound(game, pos, power = 1) {
   n2.start(t + 0.015, Math.random()); n2.stop(t + 0.2);
 }
 
-/* ------------------------------------------------------------------------------------------ */
-/* Blood fluid system                                                                          */
-/* ------------------------------------------------------------------------------------------ */
-
-const BLOOD = [0.32, 0.012, 0.02];
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
@@ -133,151 +129,6 @@ const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const UP = new THREE.Vector3(0, 1, 0);
-
-class BloodSystem {
-  constructor(game) {
-    this.game = game;
-    const dot = softDotTexture(0.15, true);
-    this.mist = new ParticleSystem(game.scene, { max: 2500, texture: dot });
-    this.cloud = new ParticleSystem(game.scene, { max: 500, texture: softDotTexture(0.0) });
-    this.MAX = 900;
-    const geo = new THREE.IcosahedronGeometry(1, 1);
-    this.dropMat = new THREE.MeshStandardMaterial({ color: '#5a0207', roughness: 0.12, metalness: 0.0, envMapIntensity: 1.4 });
-    this.inst = new THREE.InstancedMesh(geo, this.dropMat, this.MAX);
-    this.inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.inst.count = 0;
-    this.inst.frustumCulled = false;
-    this.inst.castShadow = false;
-    game.scene.add(this.inst);
-    this.n = 0;
-    this.p = new Float32Array(this.MAX * 3);
-    this.v = new Float32Array(this.MAX * 3);
-    this.r = new Float32Array(this.MAX);
-    this.life = new Float32Array(this.MAX);
-    this.gore = game.gore = new Gore(game);
-  }
-  drop(x, y, z, vx, vy, vz, r) {
-    if (!this.gore.on) return;
-    if (this.n >= this.MAX) {
-      // recycle a random old droplet
-      const i = Math.floor(Math.random() * this.MAX);
-      this._set(i, x, y, z, vx, vy, vz, r);
-      return;
-    }
-    this._set(this.n++, x, y, z, vx, vy, vz, r);
-  }
-  _set(i, x, y, z, vx, vy, vz, r) {
-    this.p[i * 3] = x; this.p[i * 3 + 1] = y; this.p[i * 3 + 2] = z;
-    this.v[i * 3] = vx; this.v[i * 3 + 1] = vy; this.v[i * 3 + 2] = vz;
-    this.r[i] = r; this.life[i] = 0;
-  }
-  _kill(i) {
-    this.n--;
-    if (i !== this.n) {
-      const s = this.n;
-      for (let k = 0; k < 3; k++) { this.p[i * 3 + k] = this.p[s * 3 + k]; this.v[i * 3 + k] = this.v[s * 3 + k]; }
-      this.r[i] = this.r[s]; this.life[i] = this.life[s];
-    }
-  }
-  /** Ballistic hit spray: exit spray along bullet direction, back-spatter along the surface normal. */
-  hit(point, dir, normal, power = 1, bodyVel = null) {
-    if (!this.gore.on || !(power > 0)) return;
-    const bv = bodyVel || { x: 0, y: 0, z: 0 };
-    const mistN = Math.round(26 * power + 10);
-    for (let i = 0; i < mistN; i++) {
-      const exit = Math.random() < 0.65;
-      _v1.copy(exit ? dir : normal).normalize();
-      _v1.x += rand(-0.45, 0.45); _v1.y += rand(-0.3, 0.5); _v1.z += rand(-0.45, 0.45);
-      _v1.normalize().multiplyScalar(rand(0.6, exit ? 5.5 : 2.8) * (0.7 + power * 0.3));
-      const off = exit ? 0.12 : 0.0;
-      this.mist.spawn({
-        x: point.x + dir.x * off, y: point.y + dir.y * off, z: point.z + dir.z * off,
-        vx: _v1.x + bv.x, vy: _v1.y + bv.y, vz: _v1.z + bv.z,
-        life: rand(0.35, 0.9), s0: rand(0.008, 0.02), s1: rand(0.05, 0.14), a0: rand(0.55, 0.85), a1: 0,
-        drag: rand(3, 6), grav: rand(2.5, 5), color: [BLOOD[0] * rand(0.45, 0.8), BLOOD[1] * 0.6, BLOOD[2] * 0.6],
-      });
-    }
-    const dropN = Math.round(24 * power + 10);
-    for (let i = 0; i < dropN; i++) {
-      const exit = Math.random() < 0.7;
-      _v1.copy(exit ? dir : normal).normalize();
-      const spread = exit ? 0.35 : 0.6;
-      _v1.x += rand(-spread, spread); _v1.y += rand(-spread * 0.6, spread); _v1.z += rand(-spread, spread);
-      _v1.normalize().multiplyScalar(rand(1.5, exit ? 7.5 : 3.5) * (0.7 + power * 0.3));
-      const off = exit ? 0.1 : 0.01;
-      this.drop(point.x + dir.x * off, point.y + dir.y * off, point.z + dir.z * off,
-        _v1.x + bv.x, _v1.y + bv.y, _v1.z + bv.z, rand(0.0024, 0.0065) * (Math.random() < 0.2 ? 2 : 1));
-    }
-  }
-  /** A drop lands: round when it falls straight, drawn out when it comes in flat, running when it hits a wall. */
-  splat(px, py, pz, nx, ny, nz, vx, vy, vz, r) {
-    const S = this.gore.stains, sp = Math.hypot(vx, vy, vz), flat = 1 - Math.abs(vx * nx + vy * ny + vz * nz) / Math.max(sp, 1e-4);
-    if (r < 0.004 && Math.random() < (this.game.isMobile ? 0.7 : 0.5)) return; if (S.quota < 1) return; S.quota--;
-    if (ny > 0.7) for (const q of S.pools) if (Math.hypot(q.p.x - px, q.p.z - pz) < q.r && Math.abs(q.p.y - py) < 0.1) { q.ml += 1; return; } // it falls into a pool
-    const R = r * (4 + sp * 0.75) * 3.4; _v2.set(px, py, pz); _v3.set(nx, ny, nz);
-    if (flat > 0.5 && sp > 1.5) S.add(_v2, _v3, R, 4 + (Math.random() * 2 | 0), { dir: _v1.set(vx, vy, vz), len: 1.2 + flat * 1.2, dur: 0.07 });
-    else S.add(_v2, _v3, R * 0.9, Math.random() < 0.3 ? 14 : Math.random() * 3 | 0, { dur: 0.1 });
-    if (Math.abs(ny) < 0.5 && r > 0.003 && Math.random() < 0.45) { const w = Math.min(0.09, R * 0.8), l = rand(2.5, 6); S.add(_v2.set(px, py - w * l * 0.38, pz), _v3, w, 6, { dir: UP, len: l, dur: rand(3, 9), kind: 3 }); }
-  }
-  waterCloud(x, z, size = 1) {
-    const y = waterTop(x, z) + 0.012;
-    this.cloud.spawn({
-      x, y, z, vx: rand(-0.08, 0.08), vz: rand(-0.08, 0.08), life: rand(5, 10), s0: 0.1 * size, s1: rand(0.7, 1.5) * size,
-      a0: 0.55, a1: 0, color: [0.26, 0.008, 0.015], lockY: y, drag: 0.4,
-    });
-  }
-  update(dt) {
-    const S = this.gore.stains;
-    let i = 0;
-    while (i < this.n) {
-      const j = i * 3;
-      this.life[i] += dt;
-      if (this.life[i] > 5) { this._kill(i); continue; }
-      const drag = Math.exp(-0.25 * dt);
-      this.v[j] *= drag; this.v[j + 1] = this.v[j + 1] * drag - 9.81 * dt; this.v[j + 2] *= drag;
-      const vx = this.v[j], vy = this.v[j + 1], vz = this.v[j + 2];
-      const len = Math.hypot(vx, vy, vz) * dt;
-      const x = this.p[j], y = this.p[j + 1], z = this.p[j + 2];
-      let dead = false;
-      if (len > 1e-5) {
-        const k = dt / len, hit = S.cast({ x, y, z }, { x: vx * k, y: vy * k, z: vz * k }, len);
-        if (hit) { if (hit.still) this.splat(hit.p.x, hit.p.y, hit.p.z, hit.n.x, hit.n.y, hit.n.z, vx, vy, vz, this.r[i]); dead = true; }
-      }
-      const ny = y + vy * dt;
-      if (!dead && inCanal(x, z) && y >= waterTop(x, z) && ny < waterTop(x, z)) {
-        if (Math.random() < 0.35) this.waterCloud(x, z, 0.4 + this.r[i] * 80);
-        dead = true;
-      }
-      if (dead || ny < -6) { this._kill(i); continue; }
-      this.p[j] += vx * dt; this.p[j + 1] = ny; this.p[j + 2] += vz * dt;
-      i++;
-    }
-    // instance matrices (velocity-stretched glossy droplets)
-    for (let k = 0; k < this.n; k++) {
-      const j = k * 3;
-      const vx = this.v[j], vy = this.v[j + 1], vz = this.v[j + 2];
-      const sp = Math.hypot(vx, vy, vz);
-      _v1.set(vx, vy, vz).divideScalar(Math.max(sp, 1e-4));
-      _qa.setFromUnitVectors(UP, _v1);
-      const r = this.r[k];
-      _v2.set(this.p[j], this.p[j + 1], this.p[j + 2]);
-      _v3.set(r, r * (1 + Math.min(sp * 0.22, 3.5)), r);
-      _m.compose(_v2, _qa, _v3);
-      this.inst.setMatrixAt(k, _m);
-    }
-    this.inst.count = this.n;
-    this.inst.instanceMatrix.needsUpdate = true;
-    this.mist.update(dt);
-    this.cloud.update(dt);
-    this.gore.update(dt);
-  }
-  clear() {
-    this.n = 0;
-    this.inst.count = 0;
-    this.mist.clear();
-    this.cloud.clear();
-  }
-}
 
 /* ------------------------------------------------------------------------------------------ */
 /* NPC                                                                                         */
@@ -1889,9 +1740,9 @@ class NPC {
       if (!g.gore.on) continue;
       const underwater = _a.y < waterTop(_a.x, _a.z), spd = Math.hypot(v.x, v.y, v.z);
       if (w.art && !underwater && press > 0.05) { // in jets, with the heartbeat
-        w.acc += dt * 95 * pulse * press * (g.isMobile ? 0.55 : 1) * (0.4 + 0.6 * inten); while (w.acc >= 1) { w.acc--; const s = w.art * 0.34 * (0.35 + 0.65 * pulse) * press * rand(0.75, 1.1); _c.copy(w.up || UP).applyQuaternion(_q); blood.drop(_a.x + rand(-0.01, 0.01), _a.y, _a.z + rand(-0.01, 0.01), v.x + _c.x * s + rand(-0.16, 0.16), v.y + _c.y * s + rand(-0.05, 0.25), v.z + _c.z * s + rand(-0.16, 0.16), rand(0.003, 0.0068)); }
+        w.acc += dt * 95 * pulse * press * (g.isMobile ? 0.55 : 1) * (0.4 + 0.6 * inten); while (w.acc >= 1) { w.acc--; const s = w.art * 0.34 * (0.35 + 0.65 * pulse) * press * rand(0.75, 1.1); _c.copy(w.up || UP).applyQuaternion(_q); blood.drop(_a.x + rand(-0.01, 0.01), _a.y, _a.z + rand(-0.01, 0.01), v.x + _c.x * s + rand(-0.16, 0.16), v.y + _c.y * s + rand(-0.05, 0.25), v.z + _c.z * s + rand(-0.16, 0.16), rand(0.0055, 0.0115), 1); }
       } else {
-        w.acc += dt * w.rate * inten * (this.living || this.alive || since < 6 ? 1 : 0.4); while (w.acc >= 1) { w.acc--; if (underwater) { if (Math.random() < 0.3) blood.waterCloud(_a.x + rand(-0.1, 0.1), _a.z + rand(-0.1, 0.1), 0.8); } else { _c.copy(w.local).normalize().applyQuaternion(_q); blood.drop(_a.x, _a.y, _a.z, v.x + _c.x * rand(0.1, 0.5) + rand(-0.1, 0.1), v.y + _c.y * rand(0.1, 0.4), v.z + _c.z * rand(0.1, 0.5) + rand(-0.1, 0.1), rand(0.0025, 0.005)); } }
+        w.acc += dt * w.rate * inten * (this.living || this.alive || since < 6 ? 1 : 0.4); while (w.acc >= 1) { w.acc--; if (underwater) { if (Math.random() < 0.3) blood.waterCloud(_a.x + rand(-0.1, 0.1), _a.z + rand(-0.1, 0.1), 0.8); } else { _c.copy(w.local).normalize().applyQuaternion(_q); blood.drop(_a.x, _a.y, _a.z, v.x + _c.x * rand(0.1, 0.5) + rand(-0.1, 0.1), v.y + _c.y * rand(0.1, 0.4), v.z + _c.z * rand(0.1, 0.5) + rand(-0.1, 0.1), rand(0.0045, 0.0085), 0.2); } }
       }
       // what runs out gathers underneath, and whoever drags themselves through it leaves a trail
       const ml = w.flow * inten * (0.25 + 0.75 * press) * dt; this.lost += ml; w.pour += ml; w.wait = (w.wait || 0) - dt; if (w.wait > 0 || underwater) continue; w.wait = 0.22; const h = S.cast(_b.set(_a.x, _a.y + 0.06, _a.z), DOWN, 1.9); if (!h || !h.still || h.n.y < 0.7) { w.pour = 0; continue; }
@@ -2029,7 +1880,7 @@ export class CharacterManager {
   constructor(game) {
     this.game = game;
     this.npcs = [];
-    this.blood = new BloodSystem(game);
+    this.blood = game.wrathblood = new WrathbloodEngine(game, { inside: inCanal, top: waterTop }); game.gore = new Gore(game, this.blood);
     this.maxRagdolls = game.isMobile ? 12 : 22;
     this.maxNPCs = game.isMobile ? 32 : 44;
     const R = game.RAPIER;
@@ -2206,7 +2057,7 @@ export class CharacterManager {
     if (npc.alive && !npc.takeDamage(part, hit)) {
       // non-lethal on a standing NPC: momentum, a loose limb or a fall, bleeding
       const v = npc.body.linvel();
-      if (wet) this.blood.hit(hit.point, hit.dir, hit.normal, wet * hit.power * (ZONE_OF[part] === 'torso' ? 1 : 0.8), { x: v.x * 0.5, y: v.y * 0.5, z: v.z * 0.5 });
+      if (wet) this.blood.hit(hit.point, hit.dir, hit.normal, wet * hit.power * (ZONE_OF[part] === 'torso' ? 1 : 0.8), { x: v.x * 0.5, y: v.y * 0.5, z: v.z * 0.5 }, { type: typeOf(hit), damage: hit.damage, sweep: hit.sweep, part });
       npc.reactToHit(part, hit); g.gore.hit(npc, part, hit);
       this.alert(hit.point, 14);
       if (!hit.byNPC && !hit.peer) g.ui.hitmarker(false);
@@ -2226,7 +2077,7 @@ export class CharacterManager {
       torso.applyImpulse({ x: hit.dir.x * hit.impulse * 0.5, y: 0, z: hit.dir.z * hit.impulse * 0.5 }, true);
     }
     const bv = P.body.linvel();
-    if (wet) this.blood.hit(hit.point, hit.dir, hit.normal, wet * hit.power * (part === 'head' ? 1.4 : 1), { x: bv.x * 0.3, y: bv.y * 0.3, z: bv.z * 0.3 });
+    if (wet) this.blood.hit(hit.point, hit.dir, hit.normal, wet * hit.power * (part === 'head' ? 1.4 : 1), { x: bv.x * 0.3, y: bv.y * 0.3, z: bv.z * 0.3 }, { type: typeOf(hit), damage: hit.damage, sweep: hit.sweep, part, skin: cut && hit.power > 0.7 && this.blood.full ? g.gore.tone(npc, part, null) : null });
     if (cut || part === 'head' || hit.power > 0.95) npc.addWound(part, hit.point, npc.living ? (cut ? (ZONE_OF[part] === 'torso' ? 1.6 : 1.0) : 0.5) : 0);
     g.gore.hit(npc, part, hit);
     fleshSound(g, hit.point, Math.min(1.2, 0.5 + hit.power * 0.4));
@@ -2264,6 +2115,6 @@ export class CharacterManager {
     this.dropped.length = 0;
   }
   clearBlood() {
-    this.blood.clear(); this.game.gore.clear(); for (const n of this.npcs) this.game.gore.wash(n);
+    this.blood.clear(); for (const n of this.npcs) this.game.gore.wash(n);
   }
 }

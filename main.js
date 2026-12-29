@@ -364,13 +364,15 @@ function makeEnvMap(renderer) {
 /* ------------------------------------------------------------------------------------------ */
 
 function loadSettings() {
-  const d = { fov: 90, slowmo: 1, sens: 1.0, wind: 1, crowd: 3, gore: 2, playerModel: 'kodii', npcWander: true, npcFlee: true, playerDamage: true, npcReturnFire: true, crosshair: true, voices: true, rev: 3, volume: 1, destruction: true, physColor: '#4ac8ff', tool: 'spawner', spawnKind: 'crate', voiceVol: 1.3, micGain: 1.2, voiceNear: false, micClean: true, tools: {} };
+  const d = { fov: 90, slowmo: 1, sens: 1.0, wind: 1, crowd: 3, gore: 3, playerModel: 'kodii', npcWander: true, npcFlee: true, playerDamage: true, npcReturnFire: true, crosshair: true, voices: true, rev: 4, volume: 1, destruction: true, physColor: '#4ac8ff', tool: 'spawner', spawnKind: 'crate', voiceVol: 1.3, micGain: 1.2, voiceNear: false, micClean: true, tools: {} };
   try {
     const s = JSON.parse(localStorage.getItem('devsandbox.settings') || '{}');
     // settings saved before Kodii became the main character get the new default model
     if (!s.rev || s.rev < 2) { s.playerModel = 'kodii'; s.rev = 2; }
     // scrolling through the options on a phone used to drag the sliders along, down to no blood at all: that one goes back to where it was
     if (s.rev < 3) { delete s.gore; s.rev = 3; }
+    // off, blood only, realistic became off, low, medium, high of the wrathblood engine
+    if (s.rev < 4) { if (s.gore === 2) s.gore = 3; s.rev = 4; }
     if (s.playerModel && !isUnlocked(s.playerModel)) s.playerModel = 'kodii';
     return { ...d, ...s, slowmo: 1 };
   } catch (e) { return d; }
@@ -895,7 +897,7 @@ async function boot() {
     onSlow: (v) => { settings.slowmo = v; },
     onSens: (v) => { settings.sens = v; saveSettings(settings); },
     onWind: (v) => { settings.wind = v; saveSettings(settings); },
-    onLook: (k, v) => { settings[k] = v; saveSettings(settings); game.perf.apply(); }, onGore: (v) => { settings.gore = v; saveSettings(settings); if (!v) game.characters.clearBlood(); }, onCrowd: (v) => { settings.crowd = v; saveSettings(settings); if (game.crowd) game.crowd.resize(); },
+    onLook: (k, v) => { settings[k] = v; saveSettings(settings); game.perf.apply(); }, onGore: (v) => { game.wrathblood.setIntensity(v); saveSettings(settings); if (!v) game.characters.clearBlood(); }, onGoreTest: () => { setMode('play'); game.wrathblood.test(); }, onCrowd: (v) => { settings.crowd = v; saveSettings(settings); if (game.crowd) game.crowd.resize(); },
     onToggle: (k, v) => { settings[k] = v; saveSettings(settings); if (k === 'crosshair') showCross(); if (k === 'gore' && !v) game.characters.clearBlood(); if (k === 'voices' && !v) game.voices.stop(); },
     onClearDecals: () => { game.decals.clear(); game.paint.clear(); game.characters.clearBlood(); game.ui.toast('Decals cleared'); },
     onClearRagdolls: () => { game.characters.clearRagdolls(); weapons.clearDebris(); game.ui.toast('Ragdolls and debris cleared'); },
@@ -963,6 +965,7 @@ async function boot() {
     if (e.code === 'KeyL' && !e.repeat) game.carry.lidDown();
     if (e.code === 'KeyI' && !e.repeat) input.inspect = input.inspectHeld = true;
     if (e.code === 'KeyP' && !e.repeat) game.pointer.down(); if (e.code === 'KeyX' && !e.repeat) game.legs.down('kick'); if (e.code === 'KeyN' && !e.repeat) game.legs.down('stomp');
+    if (e.code === 'F9' && !e.repeat) { e.preventDefault(); game.wrathblood.test(); } /* the test trigger of the wrathblood engine */
     if (e.code === 'KeyG') spawnNPC(FREE[Math.floor(Math.random() * FREE.length)].id);
     const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'].indexOf(e.code);
     if (n >= 0 && WEAPON_ORDER[n]) selectWeapon(WEAPON_ORDER[n]);
@@ -1069,7 +1072,7 @@ async function boot() {
     },
     /** What follows the camera: sky, sun, sizes of smoke and sparks, water over the lens, ears. */
     follow(dt) {
-      game.map.update(dt, game.simTime, camera); const h = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)), under = camera.position.y < waterTop(camera.position.x, camera.position.z); for (const k of ['splash', 'smoke', 'dust', 'fire']) game.fx[k].setScale(h); game.characters.blood.mist.setScale(h); game.characters.blood.cloud.setScale(h);
+      game.map.update(dt, game.simTime, camera); const h = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)), under = camera.position.y < waterTop(camera.position.x, camera.position.z); for (const k of ['splash', 'smoke', 'dust', 'fire']) game.fx[k].setScale(h); game.characters.blood.cloud.setScale(h);
       water.classList.toggle('show', under); game.audio.setFilters(photo.rate || 1, under); game.audio.updateListener(camera);
     },
   });
@@ -1581,7 +1584,6 @@ async function boot() {
     for (const k of Object.keys(game.fx)) game.fx[k].update(simDt);
     const scale = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) * zoom.now;
     for (const k of ['splash', 'smoke', 'dust', 'fire']) game.fx[k].setScale(scale);
-    game.characters.blood.mist.setScale(scale);
     game.characters.blood.cloud.setScale(scale);
     game.decals.update(isMobile ? 3 : 6);
     game.paint.flush();

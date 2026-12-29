@@ -240,7 +240,7 @@ export class Net {
     const n = info.npc, N = n.net; if (!N) return false; if (this.booming || this.replay) return true; const C = this.g.characters; const at = hit.point, part = info.type === 'ragdoll' ? info.part : n.alive && info.part ? info.part : n.classify(at), d = num(hit.damage ?? 30, 0, 900), head = part === 'head';
     if (!n.alive && !n.living && !N.player) { if (!hit.byNPC) this.tellHit(n, part, hit, at, d); return false; } // a dead one: it moves here as well, and the wound is told by the host
     if (N.player) { if (hit.byNPC && !this.host) return true; if (!this.pvp && !hit.byNPC && !this.g.rp.versus(N.player.id)) { this.g.ui.hitmarker(false); return true; } if (N.player.dead) return false; }
-    if (!hit.foot && (!hit.blunt || hit.edge || head)) C.blood.hit(at, hit.dir, hit.normal, (hit.power || 1) * 0.8, { x: 0, y: 0, z: 0 }); if (!hit.byNPC) this.g.ui.hitmarker(head); const z = head ? 3 : /arm|thigh|shin/i.test(part) ? 0.35 : 1; if (n.alive) { n.stun = Math.max(n.stun, 0.2); }
+    if (!hit.foot && (!hit.blunt || hit.edge || head)) C.blood.hit(at, hit.dir, hit.normal, (hit.power || 1) * 0.8, { x: 0, y: 0, z: 0 }, { type: hit.blast ? 'explosive' : hit.edge ? 'slash' : hit.blunt ? 'blunt' : 'piercing', damage: d, sweep: hit.sweep, part }); if (!hit.byNPC) this.g.ui.hitmarker(head); const z = head ? 3 : /arm|thigh|shin/i.test(part) ? 0.35 : 1; if (n.alive) { n.stun = Math.max(n.stun, 0.2); }
     if (N.player) this.send('hurt', [Math.round(d * z), hit.blunt ? 'melee' : 'gunshot', [r2(at.x - hit.dir.x * 3), r2(at.y), r2(at.z - hit.dir.z * 3)], hit.byNPC ? 0 : 1, head ? 1 : 0], N.player.id), this.g.gore.hit(n, part, hit); else this.tellHit(n, part, hit, at, d);
     return true;
   }
