@@ -4,6 +4,8 @@ import { clamp } from './map.js';
 import { JoyCons } from './joycon.js';
 
 const KEY = 'polybox.controls';
+/** The gamepads, or none where the page is not allowed to see them. */
+const gamepads = () => { try { return (navigator.getGamepads && navigator.getGamepads()) || []; } catch { return []; } };
 
 /* ------------------------------------------------- what can be done ------------------------------------------------- */
 /** [id, name]. The same words are shown in the settings. */
@@ -97,8 +99,10 @@ export class Controllers {
     this.cur = { x: innerWidth / 2, y: innerHeight / 2, el: null, down: null, show: false, vx: 0, vy: 0 }; this.joy = new JoyCons(this); this.cursor();
     addEventListener('gamepadconnected', () => { this.seen = true; }); addEventListener('gamepaddisconnected', (e) => { for (const [k, d] of this.dev) if (d.src === e.gamepad.index || (d.srcs && d.srcs.includes(e.gamepad.index))) this.dev.delete(k); this.letGo(); });
     for (const t of ['mousemove', 'mousedown', 'touchstart']) addEventListener(t, (e) => { if (e.isTrusted && (t !== 'mousemove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 3)) this.idle(); }, { passive: true, capture: true });
-    if (navigator.getGamepads) this.seen = true; this.joy.back();
+    this.seen = !!navigator.getGamepads; this.joy.back();
   }
+  /** Some pages, such as the one inside Claude, may not see controllers at all. */
+  get refused() { try { navigator.getGamepads(); return false; } catch { return true; } }
   load() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.S)); } catch { /* storage unavailable */ } this.tables = null; }
 
@@ -122,7 +126,7 @@ export class Controllers {
 
   /* ------------------------------------------- reading the devices ------------------------------------------- */
   poll() {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : []; let L = null, R = null; const live = new Set();
+    const pads = gamepads(); let L = null, R = null; const live = new Set();
     for (const p of pads || []) {
       if (!p || !p.connected || p.mapping === 'xr-standard') continue; const id = p.id || '', jl = /joy-?con.*\(?\bl(eft)?\b\)?/i.test(id) && !/l\s*[+&\/]\s*r/i.test(id), jr = /joy-?con.*\(?\br(ight)?\b\)?/i.test(id) && !/l\s*[+&\/]\s*r/i.test(id), nin = /joy-?con|nintendo|057e|pro controller/i.test(id); if ((jl || jr || nin) && this.joy.has(jl ? 'L' : jr ? 'R' : 'any')) continue;
       if (jl && !L) { L = p; continue; } if (jr && !R) { R = p; continue; }
@@ -218,7 +222,7 @@ export class Controllers {
   /** Felt in one hand only, where there are two. */
   touch(side, k, ms) { if (this.vr) this.vr.pulse(side, k, ms); else this.buzz(0, k, ms); }
   buzz(strong, weak, ms) {
-    if (!this.S.rumble || !this.on) return; const d = this.last; if (!d) return; if (d.pulse) { d.pulse(Math.max(strong, weak), ms); return; } const v = d.gp && navigator.getGamepads && navigator.getGamepads()[d.gp.index], A = v && v.vibrationActuator; if (!A || !A.playEffect) return;
+    if (!this.S.rumble || !this.on) return; const d = this.last; if (!d) return; if (d.pulse) { d.pulse(Math.max(strong, weak), ms); return; } const v = d.gp && gamepads()[d.gp.index], A = v && v.vibrationActuator; if (!A || !A.playEffect) return;
     const now = performance.now(), k = Math.max(strong, weak); if (now < this.buzzT && k <= this.buzzK) return; this.buzzT = now + ms * 0.7; this.buzzK = k; A.playEffect('dual-rumble', { startDelay: 0, duration: ms, strongMagnitude: clamp(strong, 0, 1), weakMagnitude: clamp(weak, 0, 1) }).catch(() => {});
   }
   /** Shots, blows, blasts and wounds can be felt. */
