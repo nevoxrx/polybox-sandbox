@@ -29,8 +29,18 @@ Main menu, "VR and controllers". Every button and every gesture can be given ano
 - Gamepads and Joy-Cons work through the browser. The motion sensors of Joy-Cons need Chrome or Edge on a computer. They measure turning and swinging, not where the hand is in the room.
 - Camera: play with bare hands and gestures. The pictures are looked at on the device, in `handworker.js`, which blocks every request to other servers, usage statistics of the library included.
 
+## Photo studio
+
+Choose the map Photo Studio (a black room without any light), or press Shift K, or "Photo studio" in the pause menu, to build on the map you are on.
+
+- Add (Q): shapes, blocks, lights, people, weapons, vehicles, props, your own pictures. Move, Rotate and Scale show arrows to pull.
+- Union and Negate join shapes or cut one out of another. Group keeps things together.
+- Parallax takes parts out of a finished prop, a vehicle, a person or the scenery itself.
+- People can be posed joint by joint and given other clothes, faces, colours and weapons. Hit damages props and vehicles.
+- Photo opens the camera. Scenes saves sets in this browser. Sets and your own pictures stay on your device; other players on a server do not see them.
+
 The gore effects live in `wrathbloodEngine.js` (the wrathblood engine); all its numbers are in `WrathbloodConfig`.
 
 ## Made with
 
-Three.js, Rapier, PeerJS and MediaPipe Tasks (Apache License 2.0, see the folder `mediapipe`). Sounds and other sources are listed under Credits in the main menu.
+Three.js, Rapier, PeerJS, three-bvh-csg and three-mesh-bvh (MIT licence, (c) Garrett Johnson) and MediaPipe Tasks (Apache License 2.0, see the folder `mediapipe`). Sounds and other sources are listed under Credits in the main menu.

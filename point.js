@@ -51,6 +51,7 @@ const PLACE = {
   mall: ['the old mall. Nobody has shopped here for years', 'I would have to look through the hole in the roof.', 'In the back of the old shoe shop'],
   station: ['the underground station. The water got in and never left', 'We are underground. Damp, that is the weather.', 'On platform two, for now'],
   volcano: ['Volcano Island. Stay away from the lava, I mean it', 'Hot, with a little ash.', 'On the side of the island that does not glow'],
+  studio: ['a photo studio. Black walls, black floor, and whatever you put in it', 'There is no weather in here, and no light either unless you switch one on.', 'In the middle of nothing'],
   rage: ['the rage room. Gear on, pick a tool, and break something', 'You cannot tell in here. The windows look at a parking lot.', 'Behind the storefront with the big orange letters'],
   city: ['the city. Every door here is open, that is how we are', 'Sunny, with a breeze from the sea.', 'Fourth floor, on Alder Street'],
   waterpark: ['Splash Bay, the water park. No running next to the pools', 'Sunny. Put some cream on.', 'Behind the tall slide'],

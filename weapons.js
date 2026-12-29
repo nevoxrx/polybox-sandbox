@@ -1483,7 +1483,7 @@ export class WeaponSystem {
   /** Start a swing. claw: use the claw or tip (secondary attack). */
   /** swipe {x, y, k}: the way a finger swept across the button and how fast; k 1 is a full-strength blow, 0.1 a nudge. */
   swing(claw = false, swipe = null) {
-    const g = this.game, d = this.def;
+    const g = this.game, d = this.def; if (!d || !d.melee) return;
     this.sw = swipe; this.power = swipe ? swipe.k : 1; if (swipe && !swipe.x && !swipe.y) this.sw = null; this.claw = claw; this.struck = false; this.swingSide = d.style === 'side' ? (this.swingSide === 1 ? -1 : 1) : 1; this.swingBlend = 0;
     if (this.sw) { // the finger has done the winding up: straight into the stroke, as quick as it was drawn
       const s = this.sw; this.swingSide = s.x > 0 ? -1 : 1; this.strikeF = 0.30; const T = d.swing * 0.72 / clamp(0.35 + s.k * 0.75, 0.42, 1.25); this.setState('swing', T); this.cooldown = T * 0.96; const S = g.vehicles && g.vehicles.cars && g.vehicles.cars.snd, at = g.camera.position; if (S) S.ensure(); if (s.k > 0.2 && !(S && S.play('swing' + (1 + Math.floor(Math.random() * 3)), at, clamp(s.k * 0.9, 0.15, 1), (d.E > 400 ? 0.72 : 1) * (0.7 + s.k * 0.4))) && g.audio.ready) g.audio.noiseHit(null, 'bandpass', d.E > 400 ? 340 : 720, 0.9, 0.28 * s.k, 0.16, { delay: 0, reverb: 0.02, sweep: 1.9 }); return; }
@@ -1526,7 +1526,7 @@ export class WeaponSystem {
   }
   strike() {
     const g = this.game, d = this.def, cam = g.camera, o = cam.getWorldPosition(new THREE.Vector3()), f = cam.getWorldDirection(new THREE.Vector3()), r = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion), u = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion), ray = this.raycastRay;
-    g.net.swing(this.cur); const k = this.power ?? 1, k2 = k * k, way = this.sw ? (Math.abs(this.sw.x) > Math.abs(this.sw.y) ? 'side' : this.sw.y > 0 ? 'over' : 'up') : null;
+    const k = this.power ?? 1, k2 = k * k, way = this.sw ? (Math.abs(this.sw.x) > Math.abs(this.sw.y) ? 'side' : this.sw.y > 0 ? 'over' : 'up') : null;
     let best = null; if (g.map.folk && g.map.folk.swing) g.map.folk.swing(o, f, d.reach);
     for (const [a, b] of [[0, 0], [0.09, 0], [-0.09, 0], [0, -0.10], [0, 0.10], [0.18, -0.05], [-0.18, -0.05], [0, -0.22], [0.3, 0], [-0.3, 0]]) {
       const v = f.clone().addScaledVector(r, a).addScaledVector(u, b).normalize(); ray.origin.x = o.x; ray.origin.y = o.y; ray.origin.z = o.z; ray.dir.x = v.x; ray.dir.y = v.y; ray.dir.z = v.z;

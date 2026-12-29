@@ -1428,16 +1428,27 @@ export function buildCharacter(id, seed = 1, dye = null) {
   const b = new Builder(L);
   buildBody(b, L);
   if (def.fn) def.fn(b, L);
+  return assemble(b, L, id, `${id}|${seed}|${dye || ''}`);
+}
+/** Somebody put together by hand. d: { who, seed, plain: without the outfit's own extras, look: single colours and cuts, wear: outfit words, face: 'none' leaves room for another one } */
+/** A picture of your own as cloth: key goes into shirtTex or pantsTex. */
+export function putCloth(key, img) {
+  if (!img || (_cache.get(key) && _cache.get(key).userData.of === img)) return; const c = makeCanvas(512, 1024), g = c.getContext('2d'), k = Math.max(512 / img.width, 1024 / img.height), w = img.width * k, h = img.height * k; g.drawImage(img, (512 - w) / 2, (1024 - h) / 2, w, h); const m = new THREE.MeshStandardMaterial({ map: canvasTexture(c, { repeat: false }), roughness: 0.9 }); m.userData.layer = DETAIL.fabric; m.userData.of = img; addDetail(m, m.userData.layer); _cache.set(key, m);
+}
+export function buildCustom(d) {
+  const id = ARCH_BY_ID[d.who] && isUnlocked(d.who) ? d.who : 'kodii', def = ARCH_BY_ID[id], L = resolveLook(id, d.seed || 1), k = d.look || {}; const dye = [k.shirt, k.pants]; dyed(L, dye); for (const q of Object.keys(k)) if (k[q] !== undefined && k[q] !== null) L[q] = k[q] === '' ? null : k[q]; if (k.skin) L.neck = darker(k.skin, 0.93); if (d.face) L.face = 'none'; if (k.shirt) { L.shirtTex = k.shirtTex || null; L.allTex = null; } if (k.pants) L.pantsTex = k.pantsTex || null; L.under ||= '#e6e2d6';
+  const b = new Builder(L); buildBody(b, L); if (def.fn && !d.plain) def.fn(b, L); if (d.wear && d.wear.length) try { CROWD.wear(b, L, d.wear.join(';')); } catch (e) { console.warn('wear', e); } return assemble(b, L, id, null);
+}
+function assemble(b, L, id, geoKey) {
   const root = new THREE.Group();
   root.name = `npc-${id}`;
   const parts = {};
-  const geoKey = `${id}|${seed}|${dye || ''}`;
-  let cached = _built.get(geoKey);
+  let cached = geoKey && _built.get(geoKey);
   if (!cached) {
     cached = {};
     for (const n of PART_NAMES) cached[n] = !b.p[n].solid.length ? null : npcPartsReady() ? mergePieces(b.p[n].solid) : withDetail(mergeGeometries(b.p[n].solid), b.p[n].solid);
     if (_built.size > 48) _built.clear();
-    _built.set(geoKey, cached);
+    if (geoKey) _built.set(geoKey, cached);
   }
   for (const n of PART_NAMES) {
     const g = new THREE.Group();
@@ -1445,7 +1456,7 @@ export function buildCharacter(id, seed = 1, dye = null) {
     if (n.startsWith('thigh') || n.startsWith('upperArm')) g.rotation.order = 'ZXY';
     if (n === 'head') g.rotation.order = 'YXZ';
     if (cached[n]) {
-      const m = new THREE.Mesh(cached[n], bodyMaterial());
+      const m = new THREE.Mesh(cached[n], bodyMaterial()); m.userData.own = !geoKey;
       m.castShadow = true;
       m.receiveShadow = true;
       g.add(m);

@@ -418,5 +418,5 @@ export function makeCitizens({ A, darker, person, older }) {
     L.script = s.filter(Boolean).join(';');
   };
   const rnd = (id, name, f) => ({ id, name, cat: 'Citizen', look: { legs: 'long' }, vary: (L, p) => random(L, p, f === null ? p([0, 1]) : f), fn: (b, L) => wear(b, L, L.script) });
-  return { random: [rnd('random_citizen', 'Random Citizen', null), rnd('random_man', 'Random Man', 0), rnd('random_woman', 'Random Woman', 1)], citizens: out };
+  return { wear, random: [rnd('random_citizen', 'Random Citizen', null), rnd('random_man', 'Random Man', 0), rnd('random_woman', 'Random Woman', 1)], citizens: out };
 }

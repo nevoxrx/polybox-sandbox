@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { best, newCode, cleanCode, MAX } from './link.js';
 import { WEAPONS } from './weapons.js';
+import { Acts } from './acts.js';
 import { ARCHETYPES } from './characters.js';
 import { geared } from './outfits.js';
 import { propTypes } from './map.js';
@@ -19,7 +20,7 @@ const isGun = (d) => !!d && !d.tool && !d.melee && !d.art;
 export const PROTO = 3;
 const MIC = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500a3.700 3.700 0 0 0-3.700 3.700v5.600a3.700 3.700 0 0 0 7.400 0V6.200A3.700 3.700 0 0 0 12 2.500z" fill="currentColor"/><path d="M5.200 11.200v.8a6.800 6.800 0 0 0 13.600 0v-.8M12 18.800v2.800M8.200 21.600h7.600" fill="none" stroke="currentColor" stroke-width="2.100" stroke-linecap="round"/></svg>`;
 const ARCH = new Map(ARCHETYPES.map((a) => [a.id, a])), TOOLS = ['blunt', 'claw', 'edge', 'bullet', 'impact', 'blast'];
-const ORDER = new Set(['new', 'gone', 'rest', 'pin', 'clear', 'look', 'hits', 'boom', 'wreck', 'skin', 'shelf', 'dev']), AFTER = new Set(['os', 'cam']), SCREEN = /^(monitor|pc|laptop|tv)$/;
+const ORDER = new Set(['new', 'gone', 'rest', 'pin', 'clear', 'look', 'hits', 'boom', 'wreck', 'skin', 'shelf', 'dev']), AFTER = new Set(['os', 'cam', 'ink']), SCREEN = /^(monitor|pc|laptop|tv)$/;
 const F = { crouch: 1, dead: 2, aim: 4, talk: 8, fly: 16, foe: 32 }, NF = { aim: 1, panic: 2, crouch: 4, swing: 8, hands: 16, talk: 32 };
 const pose = (b) => { const t = b.translation(), q = b.rotation(); return [r3(t.x), r3(t.y), r3(t.z), r3(q.x), r3(q.y), r3(q.z), r3(q.w)]; };
 const quat = (a, i, o = new THREE.Quaternion()) => { o.set(num(a[i], -1, 1), num(a[i + 1], -1, 1), num(a[i + 2], -1, 1), num(a[i + 3], -1, 1, 1)); return o.lengthSq() < 0.2 ? o.identity() : o.normalize(); };
@@ -105,7 +106,7 @@ export class Net {
   }
   /** The screen stays on during a game with others: a phone that falls asleep takes its server with it. */
   async awake() { if (!this.on || document.hidden || !navigator.wakeLock || (this.lock && !this.lock.released)) return; try { const l = await navigator.wakeLock.request('screen'); if (this.on) this.lock = l; else l.release(); } catch { /* not allowed here, or the battery is low */ } }
-  begin() { this.on = true; this.awake(); this.boomed.clear(); this.sentModel = this.g.look; this.people.clear(); this.known.clear(); this.moving.clear(); this.fresh.length = 0; this.hits.length = 0; this.n = 0; for (const p of this.g.map.props) { if (p.nid && !this.ids.has(p.nid)) p.nid = null; if (p.nid && p.nid[0] !== 'm' && p.nid[0] !== 's' && !p.rid) { this.ids.delete(p.nid); p.nid = null; } if (this.host && p.spawned && !p.frag && !p.nid) this.fresh.push(p); } document.body.classList.add('online'); }
+  begin() { this.on = true; this.acts ||= new Acts(this, WEAPONS); this.acts.fresh(); this.awake(); this.boomed.clear(); this.sentModel = this.g.look; this.people.clear(); this.known.clear(); this.moving.clear(); this.fresh.length = 0; this.hits.length = 0; this.n = 0; for (const p of this.g.map.props) { if (p.nid && !this.ids.has(p.nid)) p.nid = null; if (p.nid && p.nid[0] !== 'm' && p.nid[0] !== 's' && !p.rid) { this.ids.delete(p.nid); p.nid = null; } if (this.host && p.spawned && !p.frag && !p.nid) this.fresh.push(p); } document.body.classList.add('online'); }
   async arrive(map) { this.live = false; this.coming = true; try { if (!(await this.g.loadMap(map))) throw new Error('That map could not be loaded'); } finally { this.coming = false; } if (!this.on) return; for (const p of this.players.values()) { p.npc = null; p.seat = null; } this.people.clear(); this.boomed.clear(); this.moving.clear(); this.fresh.length = 0; this.pile.length = 0; this.live = true; this.send('ready', { map }, this.link.hostId); }
   leave(why = null) {
     const L = this.link; if (!L) return; this.link = null; const was = this.on; this.on = false; this.live = false; if (this.lock) { this.lock.release().catch(() => {}); this.lock = null; } L.onMsg = L.onState = L.onVoice = L.onLeave = L.onJoin = L.onEnd = () => {}; if (was && this.host) { L.send('bye', 1); setTimeout(() => L.close(), 450); } else L.close(); document.body.classList.remove('online'); for (const p of this.players.values()) this.unplay(p); this.players.clear(); for (const n of [...this.people.values()]) if (this.g.characters.npcs.includes(n)) this.g.characters.remove(n); this.people.clear();
@@ -254,29 +255,29 @@ export class Net {
   play(p) {
     const g = this.g, n = g.characters.spawn(p.model, p.tr.cur.clone(), p.tr.y, { seed: 7 }); if (!n) return; n.net = { player: p }; n.body.setBodyType(g.RAPIER.RigidBodyType.KinematicPositionBased, true); const m = g.friends.mind(n); m.name = p.name; m.greeted = true; m.offered = 9; n.armedType = null; if (n.gun) { n.gun.holder.removeFromParent(); n.gun = null; } n.behavior = null; p.npc = n; p.wOn = null; p.down = false; p.sat = null;
   }
-  unplay(p) { const n = p.npc; p.npc = null; p.seat = null; if (n && this.g.characters.npcs.includes(n)) this.g.characters.remove(n); }
+  unplay(p) { const n = p.npc; if (this.acts) this.acts.drop(n); p.npc = null; p.seat = null; if (n && this.g.characters.npcs.includes(n)) this.g.characters.remove(n); }
   /** Once per step for everyone who is only shown here. */
   steer(n, h) { if (n.seat) return; const N = n.net, T = N.player ? N.player.tr : N.tr, c = T.step(h); n.body.setNextKinematicTranslation({ x: c.x, y: c.y, z: c.z }); _q.setFromAxisAngle(UP, T.y); n.body.setNextKinematicRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }); n.yaw = n.yawTarget = T.y; n.moveSpeed = 0; }
   /** What they do with their hands and heads. */
   pose(n) {
     const N = n.net, P = N.player, f = P ? 0 : N.f; n.base = P && P.tr.on ? P.tr.v : null; n.yaw = n.yawTarget = P ? P.tr.y : N.tr.y; n.crouchK = (n.crouchK || 0) + ((P ? (P.flags & F.crouch ? 1 : 0) : f & NF.crouch ? 1 : 0) - (n.crouchK || 0)) * 0.2; const aim = P ? !!(P.w && WEAPONS[P.w] && isGun(WEAPONS[P.w])) : !!(f & NF.aim), pitch = P ? P.pitch : N.pitch || 0, y = n.yaw; n.drawGoal = aim ? 1 : 0; const t = n.root.position;
-    if (aim) { n.state = 'respond'; n.aimPos.set(t.x + Math.sin(y) * Math.cos(pitch) * 12, t.y + 1.45 + Math.sin(pitch) * 12, t.z + Math.cos(y) * Math.cos(pitch) * 12); } else n.state = f & NF.panic ? 'flee' : 'idle'; if (n.club) { const S = N.swing; if (S !== undefined) { const k = (real() - S) / 0.55; n.club.swing = k < 1 ? k : -1; n.club.up = k < 2.5; if (k > 2.5) N.swing = undefined; } } if (!P) { const m = n.mind; if (m) m.handsT = f & NF.hands ? this.g.simTime + 0.4 : 0; }
+    if (aim) { n.state = 'respond'; n.aimPos.set(t.x + Math.sin(y) * Math.cos(pitch) * 12, t.y + 1.45 + Math.sin(pitch) * 12, t.z + Math.cos(y) * Math.cos(pitch) * 12); } else n.state = f & NF.panic ? 'flee' : 'idle'; if (n.club) { const S = N.swing; if (S !== undefined) { const k = (real() - S) / (N.swingT || 0.55); n.club.swing = k < 1 ? k : -1; n.club.up = k < 2.5; if (k > 2.5) N.swing = undefined; } } if (!P) { const m = n.mind; if (m) m.handsT = f & NF.hands ? this.g.simTime + 0.4 : 0; }
   }
   /** The train has moved on since the last step: stand where its floor is now. */
   aboard(n) { const o = n.net.player.tr.on; if (!o) return; const T = o.T; if (T.far > 120) T.pose(T.s, T.carAt(o.p.z)); T.out(o.p, n.root.position); }
   /** What a player carries in their hands. */
-  arm(p) { const n = p.npc, w = p.w; if (!n || !n.alive || p.wOn === w) return; const F_ = this.g.friends; if (p.wOn) this.act(() => F_.disarm(n)); p.wOn = w; const d = w && WEAPONS[w]; if (d && (d.melee || isGun(d))) this.act(() => F_.arm(n, w)); }
+  arm(p) { const n = p.npc, w = p.w; if (!n || !n.alive || p.wOn === w) return; const F_ = this.g.friends; if (p.wOn) this.act(() => F_.disarm(n)); p.wOn = w; const d = w && WEAPONS[w]; if (this.acts) this.acts.take(n); if (d && (d.melee || isGun(d))) this.act(() => F_.arm(n, w)); else if (d && this.acts) this.acts.give(n, w); }
 
   /* ------------------------------------------------ how it is right now ------------------------------------------------ */
   tick(dt) {
-    if (!this.on || !this.link) return; const L = this.link; L.crowd = this.players.size + 1; if (this.g.look !== this.sentModel) { this.sentModel = this.g.look; this.send('who', this.card()); } if (this.live) { this.flushFresh(); if (this.hits.length) { this.send('hits', this.hits.splice(0, 24)); } } if ((this.t -= dt) > 0) return; this.t = Math.min(this.t + 1 / L.rate, 1 / L.rate); if (this.host) this.census(); else if (this.live) this.clean();
-    const s = { m: this.live ? this.g.map.id : 0 }; let left = L.budget(); const add = (k, r) => { const n = JSON.stringify(r).length + 1; if (n > left) return false; left -= n; (s[k] ||= []).push(r); return true; }; if (s.m) { s.p = this.self(); left -= 90; const R = this.g.map.rail; if (R && R.on) { s.r = [R.on.T.i, r2(R.p.x), r2(R.p.y), r2(R.p.z), r2(wrap(this.g.player.yaw + Math.PI - R.yaw))]; left -= 44; } if (R && this.host && real() - (this.railT || 0) > 3) { this.railT = real(); this.send('rail', R.clock()); } if (this.extra) { const e = this.extra(); if (e) { s.x = e; left -= JSON.stringify(e).length + 6; } } this.carRows(add); if (this.host) this.npcRows(add, L.rate > 15 ? 48 : 22); this.propRows(add, L.rate > 15 ? 22 : 10); } L.state(s);
+    if (!this.on || !this.link) return; if (this.acts) this.acts.tick(dt); const L = this.link; L.crowd = this.players.size + 1; if (this.g.look !== this.sentModel) { this.sentModel = this.g.look; this.send('who', this.card()); } if (this.live) { this.flushFresh(); if (this.hits.length) { this.send('hits', this.hits.splice(0, 24)); } } if ((this.t -= dt) > 0) return; this.t = Math.min(this.t + 1 / L.rate, 1 / L.rate); if (this.host) this.census(); else if (this.live) this.clean(); const hand = this.live && this.acts ? this.acts.mine() : null;
+    const s = { m: this.live ? this.g.map.id : 0 }; let left = L.budget(); const add = (k, r) => { const n = JSON.stringify(r).length + 1; if (n > left) return false; left -= n; (s[k] ||= []).push(r); return true; }; if (s.m) { s.p = this.self(); left -= 90; if (hand) { s.h = hand; left -= 50; } const R = this.g.map.rail; if (R && R.on) { s.r = [R.on.T.i, r2(R.p.x), r2(R.p.y), r2(R.p.z), r2(wrap(this.g.player.yaw + Math.PI - R.yaw))]; left -= 44; } if (R && this.host && real() - (this.railT || 0) > 3) { this.railT = real(); this.send('rail', R.clock()); } if (this.extra) { const e = this.extra(); if (e) { s.x = e; left -= JSON.stringify(e).length + 6; } } this.carRows(add); if (this.host) this.npcRows(add, L.rate > 15 ? 48 : 22); this.propRows(add, L.rate > 15 ? 22 : 10); } L.state(s);
   }
   self() { const g = this.g, P = g.player, V_ = g.vehicles, d = V_.driving, w = g.weapons, f = (P.crouch || P.duck ? F.crouch : 0) | (P.dead ? F.dead : 0) | (w.adsT > 0.4 ? F.aim : 0) | (P.fly ? F.fly : 0) | (g.carry.busy ? F.foe : 0), r = [r2(P.position.x), r2(P.position.y), r2(P.position.z), r2(wrap(P.yaw + Math.PI)), r2(P.pitch), f, Math.round(P.health), g.carry.busy || d ? 0 : w.cur]; const c = d && (d.prop || null); if (c && c.nid) { r.push(c.nid, d.isCar && V_.place ? d.seats.indexOf(V_.place) : 0); } else if (g.ride && g.ride.car && g.ride.car.prop.nid) { r.push(g.ride.car.prop.nid, -1); } return r; }
   state(f, s) {
     const P = this.players.get(f); if (!P || !s || typeof s !== 'object') return; P.heard = real(); P.map = s.m === this.g.map.id ? s.m : null; if (!P.map) { if (P.npc) this.unplay(P); return; }
     if (Array.isArray(s.p)) { const p = s.p; P.tr.board(this.g.map.rail, s.r); P.tr.put(num(p[0]), num(p[1], -500), num(p[2]), num(p[3], -7, 7)); P.pitch = num(p[4], -1.6, 1.6); P.flags = num(p[5], 0, 255) | 0; P.hp = num(p[6], 0, 9999); P.w = typeof p[7] === 'string' && WEAPONS[p[7]] ? p[7] : null; const v = id0(p[8]); P.ride = v ? [v, num(p[9], -1, 700) | 0] : null; }
-    if (s.x && this.taps.has('extra')) this.taps.get('extra')(P, s.x); if (Array.isArray(s.c)) for (const r of s.c.slice(0, 40)) this.carRow(P, r); if (Array.isArray(s.q)) for (const r of s.q.slice(0, 60)) this.propRow(P, r); if (Array.isArray(s.n) && f === this.link.hostId) for (const r of s.n.slice(0, 80)) this.npcRow(r);
+    if (this.acts) this.acts.got(P, s.h); if (s.x && this.taps.has('extra')) this.taps.get('extra')(P, s.x); if (Array.isArray(s.c)) for (const r of s.c.slice(0, 40)) this.carRow(P, r); if (Array.isArray(s.q)) for (const r of s.q.slice(0, 60)) this.propRow(P, r); if (Array.isArray(s.n) && f === this.link.hostId) for (const r of s.n.slice(0, 80)) this.npcRow(r);
   }
   /** Host: who has come, gone, fallen or got up since the last look. */
   census() {
@@ -370,7 +371,7 @@ export class Net {
     for (const [id, e] of this.tags) if (!seen.has(id)) { e.remove(); this.tags.delete(id); }
   }
   /** A map has just been built. When the host opens another one, everybody comes along. */
-  moved(map) { this.tag(); if (!this.on || !this.host) return; this.people.clear(); this.known.clear(); this.fresh.length = 0; this.boomed.clear(); for (const p of this.players.values()) { p.npc = null; p.seat = null; } this.live = true; this.send('map', { map }); }
+  moved(map) { this.tag(); if (this.acts) this.acts.fresh(); if (!this.on || !this.host) return; this.people.clear(); this.known.clear(); this.fresh.length = 0; this.boomed.clear(); for (const p of this.players.values()) { p.npc = null; p.seat = null; } this.live = true; this.send('map', { map }); }
   /** Guests ask the host for people; the host simply makes them. */
   wantNPC(id, p, yaw, o = {}) { this.send('ask', { a: id, p: [r2(p.x), r2(p.y), r2(p.z), r2(yaw)], s: o.seed || undefined, d: o.dye || undefined, w: o.gun || undefined, n: o.name || undefined, c: o.car && o.car.prop.nid ? [o.car.prop.nid, o.seat] : undefined }, this.link.hostId); }
 }
@@ -396,7 +397,7 @@ const HEAR = {
   skin(P, d) { this.bend(d); },
   shelf(P, d) { const S = this.g.stock; if (!S || !S.H || !Array.isArray(d)) return; for (const k of d.slice(0, 260)) { const e = S.H[num(k, 0, 1e7) >> 8], i = num(k, 0, 1e7) & 255; if (e && e.L[i] && !S.act.has(e.i * 256 + i)) S.hide(e, i, true); } },
   shot(P, d) { if (!Array.isArray(d) || !WEAPONS[d[0]]) return; const g = this.g, w = WEAPONS[d[0]], n = P.npc; let from = V(num(d[1]), num(d[2], -500, 3e4), num(d[3])); if (n && n.gun && n.drawT > 0.5) { n.root.updateMatrixWorld(true); from = n.gun.muzzle.getWorldPosition(V()); n.gunKick = 1; } let dir = null; for (let i = 4; i + 2 < d.length && i < 22; i += 3) { const to = V(num(d[i]), num(d[i + 1], -500, 3e4), num(d[i + 2])); dir ||= to.clone().sub(from).normalize(); g.weapons.tracer(from, to); } g.weapons.npcShotFX(w.sound, from, dir || V(0, 0, 1)); if (this.host) this.g.characters.onGunfire(from, !!w.quiet); },
-  swing(P) { if (P.npc && P.npc.net) P.npc.net.swing = real(); },
+  swing(P, d) { const n = P.npc; if (!n || !n.net) return; n.net.swing = real(); n.net.swingT = Array.isArray(d) ? num(d[1], 0.2, 2) : 0.55; if (n.club && Array.isArray(d)) n.club.over = d[2] === 1; },
   hurt(P, d, h) { if (!Array.isArray(d)) return; const pl = this.g.player, byPlayer = d[3] === 1; if (byPlayer && !this.pvp && !this.g.rp.versus(P.id)) return; if (!byPlayer && !h) return; const at = on3(d[2]) ? V(num(d[2][0]), num(d[2][1]), num(d[2][2])) : P.tr.cur.clone(), kind = ['gunshot', 'melee', 'burn'].includes(d[1]) ? d[1] : 'gunshot', a = num(d[0], 0, 900); const was = pl.dead; this.hitBy = byPlayer ? P.id : null; pl.hurt(a, at, kind); this.hitBy = null; if (!was && pl.dead && byPlayer) this.send('kill', P.name); },
   kill(P, d) { this.g.friends.print('Server', `${txt(d, 16)} took out ${P.name}`, '#ffb0a0'); },
   // people of the host's

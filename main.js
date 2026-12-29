@@ -36,6 +36,7 @@ import { Rail } from './rail.js';
 import { City } from './city.js';
 import { Rage } from './rage.js';
 import { RoomDesign } from './roomdesign.js';
+import { Studio } from './studio.js';
 import { Ordnance } from './airarm.js';
 import './aircab.js';
 import './cargo.js';
@@ -399,7 +400,7 @@ async function boot() {
   const rapierReady = RAPIER.init();
   await assetsReady;
   const intro = splash(QUICK);
-  await loadMoreAssets('./assetsdata2.js', (f) => setLoad(0.08 + f * 0.02, 'Loading machines and hand tools')); await loadMoreAssets('./assetsdata5.js'); await loadMoreAssets('./assetsdata6.js'); await loadMoreAssets('./assetsdata10.js'); await loadMoreAssets('./assetsdata11.js');
+  await loadMoreAssets('./assetsdata2.js', (f) => setLoad(0.08 + f * 0.02, 'Loading machines and hand tools')); await loadMoreAssets('./assetsdata5.js'); await loadMoreAssets('./assetsdata6.js'); await loadMoreAssets('./assetsdata10.js'); await loadMoreAssets('./assetsdata11.js'); await loadMoreAssets('./assetsdata12.js');
   addParts(); addPaper(); addArt(); await addArtIcons(); await addSetup();
   setLoad(0.08, 'Loading Blender gun models');
   const npcReady = loadNPCParts();
@@ -482,7 +483,7 @@ async function boot() {
   setLoad(0.3, 'Building dev courtyard');
   game.map = buildMap(game);
   game.yard = new Yard(game);
-  game.snow = new Snow(game); game.vehicles = new VehicleSystem(game); game.ride = new Ride(game); game.fires = new Fires(game); game.airport = new Airport(game); game.design = new RoomDesign(game, { setMode: (k) => setMode(k) }); game.places = [Harbour, Dishes, Polar, Neon, Mall, Station, Volcano, Waterpark, Warehouse, Rail, City, Rage].map((P) => new P(game)); game.ordnance = new Ordnance(game); game.airsnd = new AirSound(game); game.air = new Air(game); game.pilot = new Pilot(game); game.flora = new Flora(game); game.tracks = new Tracks(game); const floraReady = game.flora.load().catch((e) => console.warn('No trees', e));
+  game.snow = new Snow(game); game.vehicles = new VehicleSystem(game); game.ride = new Ride(game); game.fires = new Fires(game); game.airport = new Airport(game); game.design = new RoomDesign(game, { setMode: (k) => setMode(k) }); game.studio = new Studio(game, { setMode: (k) => setMode(k), step: (dt) => photo.o.step(dt) }); game.places = [Harbour, Dishes, Polar, Neon, Mall, Station, Volcano, Waterpark, Warehouse, Rail, City, Rage].map((P) => new P(game)); game.ordnance = new Ordnance(game); game.airsnd = new AirSound(game); game.air = new Air(game); game.pilot = new Pilot(game); game.flora = new Flora(game); game.tracks = new Tracks(game); const floraReady = game.flora.load().catch((e) => console.warn('No trees', e));
   let shakeK = 0, shakeT = 0; game.shake = (k) => { shakeK = Math.min(3, Math.max(shakeK, k)); }; game.shakeCam = (dt) => { if (shakeK < 0.01) return; shakeT += dt * 38; shakeK *= Math.exp(-dt * 2.6); camera.rotation.x += Math.sin(shakeT * 1.13) * 0.012 * shakeK; camera.rotation.y += Math.sin(shakeT * 0.91 + 2) * 0.010 * shakeK; camera.rotation.z += Math.sin(shakeT * 0.77 + 1) * 0.014 * shakeK; };
   // a parachute: opens a moment after leaving the aircraft and swings the player down gently
   let canopy = null; game.chute = (at, v) => { const p = player.position; game.nudge(at.x - p.x, at.y - p.y, at.z - p.z); player.velocity.copy(v); player.grounded = false; player.chute = 0.001; if (!canopy) { const m = new THREE.MeshStandardMaterial({ color: '#d8703a', side: THREE.DoubleSide, roughness: 0.9 }), g = new THREE.SphereGeometry(3.4, 18, 7, 0, 6.2832, 0, 1.25), L = []; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.2832; L.push(0, -5.2, 0, Math.cos(a) * 3.2, 1.1, Math.sin(a) * 3.2); } canopy = new THREE.Group(); canopy.add(new THREE.Mesh(g, m), new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(L, 3)), new THREE.LineBasicMaterial({ color: '#e8e4d8' }))); canopy.traverse((o) => { o.castShadow = true; }); scene.add(canopy); } };
@@ -748,20 +749,21 @@ async function boot() {
    * centimetres to the horizon leaves so little for the distance that paint, doors and markings flicker through each other.
    */
   game.drawWorld = (cam = camera) => {
-    game.snow.frame(cam); game.plumes.fill(cam); game.flora.fill(cam); game.perf.frame(cam);
+    game.studio.before(cam); game.snow.frame(cam); game.plumes.fill(cam); game.flora.fill(cam); game.perf.frame(cam);
     renderer.clear(); const n = cam.near, f = cam.far, mid = f > 2000 ? 55 : 24, sm = renderer.shadowMap, auto = sm.autoUpdate, world = scene.matrixWorldAutoUpdate; if (n > mid * 0.5 || f < mid * 3 || (isMobile && f <= 500)) { renderer.render(scene, cam); return; }
     cam.near = mid; cam.updateProjectionMatrix(); renderer.render(scene, cam); renderer.clearDepth(); cam.near = n; cam.far = mid * 1.002; cam.updateProjectionMatrix(); sm.autoUpdate = false; scene.matrixWorldAutoUpdate = false; const sky = game.map.sky, on = sky.visible; sky.visible = false; game.flora.close(true); const rl = game.map.rail; if (rl) rl.close(true); try { renderer.render(scene, cam); } finally { game.flora.close(false); if (rl) rl.close(false); sm.autoUpdate = auto; scene.matrixWorldAutoUpdate = world; sky.visible = on; cam.far = f; cam.updateProjectionMatrix(); }
   };
   game.setMode = (m) => setMode(m);
   game.getMode = () => mode;
   function setMode(m) {
+    if (m === 'play' && game.studio && game.studio.on) { if (mode === 'studio' || mode === 'loading') { mode = 'studio'; return; } m = 'studio'; } // menus and photo mode lead back to it
     if (m === 'photo' && (mode === 'photo' || !photo || player.dead || mode === 'bench' || mode === 'main' || mode === 'loading')) return;
     const was = mode; mode = m;
-    if (was === 'photo') photo.leave();
+    if (was === 'photo') { photo.leave(); game.studio.back(); }
     $('start').classList.toggle('show', m === 'start' || m === 'paused');
     $('start').classList.toggle('paused', m === 'paused');
     if (m === 'main') { keys.clear(); input.fire = false; input.ads = false; touch.fire = false; if (document.pointerLockElement) document.exitPointerLock(); game.vehicles.driving && game.vehicles.exit(true); main.open(mainPanel); mainPanel = null; } else if (main && main.on) main.close();
-    $('hud').classList.toggle('hide', m === 'bench' || m === 'main' || m === 'design');
+    $('hud').classList.toggle('hide', m === 'bench' || m === 'main' || m === 'design' || m === 'studio');
     $('copier').classList.toggle('show', m === 'copier');
     if (m === 'copier') { keys.clear(); input.fire = false; input.ads = false; touch.fire = false; if (document.pointerLockElement) document.exitPointerLock(); }
     document.body.classList.toggle('playing', m === 'play'); $('touch').classList.toggle('hide', m !== 'play' && m !== 'menu'); $('zoomer').classList.toggle('hide', m !== 'play');
@@ -770,7 +772,7 @@ async function boot() {
     if (spawnLbl) spawnLbl.textContent = m === 'menu' ? 'CLOSE' : 'SPAWN';
     if (m === 'menu') { keys.clear(); input.fire = false; input.ads = false; touch.fire = false; menu.open(); if (document.pointerLockElement) document.exitPointerLock(); }
     else { menu?.close(); game.finder?.close(); }
-    if (m === 'desk' || m === 'design') { keys.clear(); for (const k of ['fire', 'firePressed', 'ads', 'adsPressed', 'reload', 'rotate', 'snap', 'jump', 'modeToggle', 'inspect', 'inspectHeld']) input[k] = false; touch.fire = touch.adsToggle = touch.sprint = false; touch.move.x = touch.move.y = 0; touch.hold.clear(); pad.reset(); game.friends.close(); document.body.classList.remove('scoped'); if (document.pointerLockElement) document.exitPointerLock(); }
+    if (m === 'desk' || m === 'design' || m === 'studio') { keys.clear(); for (const k of ['fire', 'firePressed', 'ads', 'adsPressed', 'reload', 'rotate', 'snap', 'jump', 'modeToggle', 'inspect', 'inspectHeld']) input[k] = false; touch.fire = touch.adsToggle = touch.sprint = false; touch.move.x = touch.move.y = 0; touch.hold.clear(); pad.reset(); game.friends.close(); document.body.classList.remove('scoped'); if (document.pointerLockElement) document.exitPointerLock(); }
     if (m === 'bench') { if (document.pointerLockElement) document.exitPointerLock(); bench.open(); }
     if (m === 'photo') { keys.clear(); for (const k of ['fire', 'firePressed', 'ads', 'adsPressed', 'reload', 'rotate', 'snap', 'jump', 'modeToggle']) input[k] = false; touch.fire = touch.adsToggle = touch.sprint = false; touch.move.x = touch.move.y = 0; touch.hold.clear(); pad.reset(); game.friends.close(); document.body.classList.remove('scoped'); photo.enter(); }
     if (m === 'play') requestLock();
@@ -838,7 +840,7 @@ async function boot() {
   }
   async function loadMap(id) {
     if (game.net.guest && !game.net.coming) game.net.leave('You left the server');
-    const was = mode, yard = id === 'yard'; mapLoading.show(id); mode = 'loading'; await new Promise((r) => setTimeout(r, 60));
+    game.studio.moving(); const was = mode, yard = id === 'yard'; mapLoading.show(id); mode = 'loading'; await new Promise((r) => setTimeout(r, 60));
     try {
       if (yard) await game.yard.ensure((f) => mapLoading.set(f * 0.45, 'Loading aircraft, cars and machines'));
       if (game.vehicles.driving) game.vehicles.exit(true); game.ride.clear(); if (game.map.rail && game.map.rail.on) game.map.rail.drop(); if (player.dead) player.respawn(); if (player.corpse && game.characters.npcs.includes(player.corpse)) game.characters.remove(player.corpse);
@@ -874,13 +876,15 @@ async function boot() {
   game.openNPCs = () => { setMode('menu'); menu.setTab('npcs'); };
   menu = game.menu = new SpawnMenu(game, {
     onWeapon: (id) => {
+      if (game.studio.on) { game.studio.ui.take('gun', id); return; }
       if (game.design.on) { game.design.refuse(); return; }
       if (WEAPONS[id].needsAssembly && !weapons.unlocked[id]) { menu.close(); setMode('bench'); return; }
       selectWeapon(id);
     },
-    onNPC: (id) => { if (game.design.on) { game.design.refuse(); return; } spawnNPC(id); },
+    onNPC: (id) => { if (game.studio.on) { game.studio.ui.take('npc', id); return; } if (game.design.on) { game.design.refuse(); return; } spawnNPC(id); },
     // picking a prop closes the menu and hands over the tool gun loaded with it
     onProp: (id) => {
+      if (game.studio.on) { game.studio.ui.take('prop', id); return; }
       if (game.design.on) { game.design.add(id); return; }
       game.tools.setSpawnKind(id);
       weapons.equip('toolgun');
@@ -890,17 +894,18 @@ async function boot() {
     },
     // vehicle models only come down the wire the first time one is wanted
     onVehicle: async (id) => {
+      if (game.studio.on) { game.studio.ui.take('car', id); return; }
       if (game.design.on) { game.design.refuse(); return; }
       if (!game.vehicles.ready(id)) { game.ui.toast('Loading the vehicle model'); try { await game.vehicles.ensure(id); } catch (err) { console.error(err); game.ui.toast('The vehicle models did not load'); return; } }
       game.tools.setSpawnKind(id); game.tools.setTool('spawner'); weapons.equip('toolgun'); setMode('play'); game.ui.toast(`Tool gun: ${game.vehicles.name(id)}`);
     },
-    onTool: (id) => { if (game.design.on) { game.design.refuse(); return; } game.tools.setTool(id); if (weapons.cur === 'toolgun') game.audio.sfx('select'); weapons.equip('toolgun'); game.ui.weaponChanged(weapons); saveSettings(settings); },
+    onTool: (id) => { if (game.studio.on) { game.studio.ui.take('tool', id); return; } if (game.design.on) { game.design.refuse(); return; } game.tools.setTool(id); if (weapons.cur === 'toolgun') game.audio.sfx('select'); weapons.equip('toolgun'); game.ui.weaponChanged(weapons); saveSettings(settings); },
     onToolSetting: (tool, k, v) => { game.tools.setSetting(tool, k, v); saveSettings(settings); },
     onGlow: (hex) => { game.tools.setGlowColor(hex); saveSettings(settings); },
     onClearProps: () => { game.map.clearSpawnedProps(); game.ui.toast('Spawned props removed'); },
     onClearConstraints: () => { game.tools.clearConstraints(); game.ui.toast('Constraints removed'); },
-    onPhysgun: () => { if (game.design.on) { game.design.refuse(); return; } selectWeapon('physgun'); },
-    onToolgun: () => { if (game.design.on) { game.design.refuse(); return; } selectWeapon('toolgun'); },
+    onPhysgun: () => { if (game.studio.on) { game.studio.ui.take('tool', ''); return; } if (game.design.on) { game.design.refuse(); return; } selectWeapon('physgun'); },
+    onToolgun: () => { if (game.studio.on) { game.studio.ui.take('tool', ''); return; } if (game.design.on) { game.design.refuse(); return; } selectWeapon('toolgun'); },
     onPlayerModel: (id) => { settings.playerModel = id; game.dressUp(); saveSettings(settings); },
     onFov: (v) => { settings.fov = v; saveSettings(settings); },
     onSlow: (v) => { settings.slowmo = v; },
@@ -913,7 +918,7 @@ async function boot() {
     onRemoveNPCs: () => { game.characters.removeAll(); game.ui.toast('All NPCs removed'); },
     onRefill: () => { weapons.refill(); game.ui.weaponChanged(weapons); game.ui.toast('Ammo refilled'); },
     onReset: () => resetMap(),
-    onClose: () => (game.design.on ? game.design.back() : setMode('play')),
+    onClose: () => (game.studio.on ? game.studio.ui.menuBack() : game.design.on ? game.design.back() : setMode('play')),
   });
 
   game.onToolSettings = () => menu.refreshTool();
@@ -938,7 +943,7 @@ async function boot() {
     if (e.code === 'KeyO' && !game.friends.open && !(game.vehicles.driving && game.vehicles.driving.isCar)) { if (!e.repeat) game.voicechat.down(); return; }
     if (e.code === 'KeyU' && !e.repeat && !game.friends.open) { hideUI(); return; }
     if (e.code === 'KeyY' && !e.repeat && !game.friends.open && !game.friends.chipL) { e.preventDefault(); game.rp.show(); return; }
-    if (e.code === 'KeyK' && !e.repeat && !game.friends.open) { e.preventDefault(); setMode('photo'); return; }
+    if (e.code === 'KeyK' && !e.repeat && !game.friends.open) { e.preventDefault(); if (e.shiftKey) game.studio.open(); else setMode('photo'); return; }
     if (game.friends.open) { if (e.code === 'Escape') game.friends.close(); return; }
     if (e.code === 'KeyJ' && !e.repeat && game.rp.see && game.rp.see.by === game.net.me && !game.friends.open && !game.friends.chipL && !game.rp.panel && mode === 'play' && !game.vehicles.driving) { e.preventDefault(); game.rp.strike(); return; }
     if (game.rp.panel) { if ((e.code === 'Escape' || e.code === 'KeyY') && !e.repeat) { e.preventDefault(); game.rp.hide(); } return; }
@@ -1085,14 +1090,14 @@ async function boot() {
     },
     /** What follows the camera: sky, sun, sizes of smoke and sparks, water over the lens, ears. */
     follow(dt) {
-      game.map.update(dt, game.simTime, camera); const h = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)), under = camera.position.y < waterTop(camera.position.x, camera.position.z); for (const k of ['splash', 'smoke', 'dust', 'fire']) game.fx[k].setScale(h); game.characters.blood.cloud.setScale(h);
+      const st = game.studio.live; if (st) game.studio.pre(); game.map.update(dt, game.simTime, camera); if (st) game.studio.post(); const h = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)), under = camera.position.y < waterTop(camera.position.x, camera.position.z); for (const k of ['splash', 'smoke', 'dust', 'fire']) game.fx[k].setScale(h); game.characters.blood.cloud.setScale(h);
       water.classList.toggle('show', under); game.audio.setFilters(photo.rate || 1, under); game.audio.updateListener(camera);
     },
   });
   // ---------------- gamepads, Joy-Cons, VR controllers and hand gestures
   game.ctl = new Controllers(game, { keys, input, touch, pad, drive, turnView, cycle: cycleWeapon, setMode, getMode: () => mode, freeLook: quietLook }); game.ctl.feel(); game.vr = new VR(game, { scene, camera, renderer, input, crouchDrop: 0.64, setMode, getMode: () => mode, loadMap: (id) => loadMap(id), frame: (t, xf) => frame(t, xf), resize: () => resize(), again: () => requestAnimationFrame(frame) });
   game.handcam = new HandCam(game, { turnView, getMode: () => mode }); game.ctlPanel = new ControlPanel(game, { vr: game.vr, cam: game.handcam });
-  $('to-photo').addEventListener('click', () => { game.audio.init(); setMode('photo'); });
+  $('to-photo').addEventListener('click', () => { game.audio.init(); setMode('photo'); }); $('to-studio').addEventListener('click', () => { game.audio.init(); game.studio.open(); });
   // ---------------- the picture zoom: enlarges what the camera sees, weapon and all; the field of view stays as it is
   const zoom = game.zoom = { want: 1, now: 1, max: 6, t: 0,
     set(v) { this.want = clamp(v, 1, this.max); this.show(); }, show() { const k = Math.log(this.want) / Math.log(this.max); $('zoomer').style.setProperty('--z', k.toFixed(4)); $('zm-n').textContent = `${this.want < 9.95 ? this.want.toFixed(1) : Math.round(this.want)}x`; $('zoomer').classList.toggle('on', this.want > 1.01); $('zoomer').setAttribute('aria-valuenow', this.want.toFixed(1)); },
@@ -1559,7 +1564,7 @@ async function boot() {
     time += dt; game.net.tick(rawDt); game.handcam.frame(dt); if (VR_.on) VR_.begin(dt, xf); game.ctl.frame(Math.min(0.05, rawDt)); game.hands.joy(dt, mode === 'play');
     fpsAcc += rawDt; fpsN++;
     if (fpsAcc > 0.5) { fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} FPS`; fpsAcc = 0; fpsN = 0; }
-    if (game.net.on && (mode === 'bench' || mode === 'main' || mode === 'design' || (mode === 'photo' && !photo.rate))) simulate(dt); // the others do not wait
+    if (game.net.on && (mode === 'bench' || mode === 'main' || mode === 'design' || mode === 'studio' || (mode === 'photo' && !photo.rate))) simulate(dt); // the others do not wait
     if (mode === 'bench') {
       bench.update(dt, time);
       renderer.clear();
@@ -1570,6 +1575,8 @@ async function boot() {
     if (mode === 'main' || mode === 'loading') return; // the menu covers everything, so the world rests
     if (mode === 'photo') { photo.frame(dt); return; }
     if (mode === 'design') { game.design.frame(dt); return; }
+    if (mode === 'studio') { game.studio.frame(dt); return; }
+    if (mode === 'play' && game.map.id === 'studio' && !game.studio.on && !(game.vr && game.vr.on)) { game.studio.open(); return; } // the black room is nothing but the studio
     const ts = game.net.on ? 1 : settings.slowmo;
     game.timeScale = ts;
     const simDt = dt * ts;

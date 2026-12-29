@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { catalogue } from './spawnmenu.js';
 import { TOOL_DEFS, TOOL_CATS } from './tools.js';
-import { MAPS } from './menu.js';
+import { MAPS as ALL } from './menu.js';
+const MAPS = ALL.filter((m) => m.id !== 'studio'); // the studio is worked with buttons on a flat screen
 import { GORE } from './gore.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), FONT = 'Inter, system-ui, sans-serif', W = 1400, H = 940, WIDE = 1.26;

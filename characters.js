@@ -904,7 +904,7 @@ class NPC {
       }
     }
     P.head.rotation.set(this.limb.head.a, this.limb.head.r, this.look.headTilt || 0);
-    if (aimK > 0.001) this.holdGun(aimK, dt); else if (this.club && this.club.h.parent) this.holdClub(dt);
+    if (aimK > 0.001) this.holdGun(aimK, dt); else if (this.club && this.club.h.parent) this.holdClub(dt); if (this.net && this.net.player && this.game.net.acts) this.game.net.acts.arms(this, dt);
     if (this.poseBlend) this.applyPoseBlend(dt);
     this.root.updateMatrixWorld(true);
     this.updateLimpArms();
@@ -1133,7 +1133,7 @@ class NPC {
     holder.visible = false;
     this.parts.foreArmR.add(holder);
     const sup = built.A.support ? built.A.support.position : null, gp = built.A.grip.position;
-    this.gun = { holder, muzzle: built.A.muzzle, W, rest: holder.quaternion.clone(), support: sup ? sup.x - gp.x : 0.3, supportY: sup ? sup.y - gp.y : 0 };
+    this.gun = { holder, built, muzzle: built.A.muzzle, W, rest: holder.quaternion.clone(), support: sup ? sup.x - gp.x : 0.3, supportY: sup ? sup.y - gp.y : 0 };
   }
 
   dropGun() {

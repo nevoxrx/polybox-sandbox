@@ -152,6 +152,12 @@ class E153 extends Monitor {
   spot(l) { const c = this.btn || (this.btn = this.centre('power')); if (!l || !c) return ''; const o = this.prop.dmg ? this.prop.dmg.off : V(), d = l.clone().add(o).sub(c); return d.length() < 0.022 ? 'power' : Math.abs(d.y) < 0.018 && Math.abs(d.x) < 0.10 && l.z > 0 ? 'input' : ''; }
 }
 
+/** The 17 inch one: the picture is sharper, the four round keys sit on the right under it. */
+class D1704 extends Monitor {
+  constructor(s, p) { super(s, p, s.game && s.game.isMobile ? [640, 512] : [800, 640]); }
+  spot(l) { const c = this.btn || (this.btn = this.centre('power')); if (!l || !c) return ''; const d = l.clone().add(this.prop.dmg ? this.prop.dmg.off : V()).sub(c); return d.length() < 0.016 ? 'power' : Math.abs(d.y) < 0.014 && d.x < 0 && d.x > -0.068 && l.z > 0 ? 'input' : ''; }
+}
+
 /** The paper sleeve gives its disc and takes one back. */
 class Sleeve extends Device {
   constructor(s, p) { super(s, p); this.kind = 'sleeve'; this.id = p.meta.sleeve; }
@@ -169,4 +175,5 @@ KINDS.imac_remote = (s, p) => new Remote(s, p);
 KINDS.imac_keyboard = KINDS.keyboard;
 KINDS.dimension_4400 = (s, p) => new Dimension(s, p);
 KINDS.dell_e153 = (s, p) => new E153(s, p);
+KINDS.dell_1704 = (s, p) => new D1704(s, p);
 KINDS.disc_sleeve = (s, p) => new Sleeve(s, p);
