@@ -16,6 +16,7 @@ export const fitOf = (b, f) => { const p = planOf(b, f), up = f < b.n ? planOf(b
 /** Where a thing of house b stands in the world, how big it is there, and whether it stands on the floor. */
 const thing = (q, b, Y) => { const [x, z] = toWorld(b, q.x, q.z), s = SZ[q.k], a = q.ry + b.q * P2, c = Math.cos(a), n = Math.sin(a), C = Math.abs(c), N = Math.abs(n); return { k: { id: q.k }, x, y: Y + q.y, z, ry: a, hx: (s[0] * C + s[2] * N) / 2, hz: (s[0] * N + s[2] * C) / 2, h: s[1], cx: x + s[3] * c + s[4] * n, cz: z - s[3] * n + s[4] * c, low: q.y < 0.05 && !q.hung, hung: !!q.hung, r: q.r, big: Math.max(s[0], s[1], s[2]), slot: -1 }; };
 
+const HERE = { x: 0, z: 0, q: 0, cs: 1, sn: 0 };
 /** Up to 240 things of one floor. They get their place in the world once, when they are first asked for. */
 class Cell {
   constructor(i, b, f, n) { this.i = i; this.b = b; this.f = f; this.n = n; this.off = null; this._L = null; this.fl = null; }
@@ -30,7 +31,8 @@ export class Furniture {
     const N = this.N = this.mob ? 4200 : 7600, m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.08 }), B = this.far = new THREE.BatchedMesh(N, nv, ni, m); B.sortObjects = false; B.frustumCulled = false; B.perObjectFrustumCulled = true; B.castShadow = false; B.receiveShadow = true; this.gid = new Map(); for (const [k, g] of G) { const q = g.index ? g : (() => { const c = g.clone(); c.setIndex([...Array(g.attributes.position.count).keys()]); return c; })(); this.gid.set(k, B.addGeometry(q)); } const first = this.gid.values().next().value; this.free = []; for (let i = 0; i < N; i++) { B.addInstance(first); B.setVisibleAt(i, false); B.setColorAt(i, _c.setScalar(1)); this.free.push(N - 1 - i); } this.g.map.land.add(B); this.g.stock = this; this.ready = true; this.count = nv; return this;
   }
   /** Things in the open air: always there, seen from further away. */
-  outdoor(list, x, z, hw, hd) { const n = Math.ceil(list.length / PER), g = Math.ceil(n / ROWS) * ROWS, b = { i: -1, fid: this.H.length / ROWS, out: true, x, z, hw, hd, q: 0, cs: 1, sn: 0, n: 0, h0: 4, h: 3, top: 6, dead: 0 }; for (let k = 0; k < g; k++) { const e = new Cell(this.H.length, b, 0, k); e._L = list.slice(k * PER, (k + 1) * PER).map((q) => thing(q, b, BASE)); this.H.push(e); if (e._L.length) this.on.add(e); } }
+  outdoor(list, x, z, hw, hd) { const n = Math.ceil(list.length / PER), g = Math.ceil(n / ROWS) * ROWS, b = { i: -1, fid: this.H.length / ROWS, out: true, x, z, hw, hd, q: 0, cs: 1, sn: 0, n: 0, h0: 4, h: 3, top: 6, dead: 0 }; for (let k = 0; k < g; k++) { const e = new Cell(this.H.length, b, 0, k); e._L = list.slice(k * PER, (k + 1) * PER).map((q) => thing(q, HERE, BASE)); // their places are given in the world, not from the middle of the block
+      this.H.push(e); if (e._L.length) this.on.add(e); } }
   cells(b, f) { const i = (b.fid + f) * ROWS; return this.H.slice(i, i + ROWS); }
   /** A floor is there: its things can be seen. */
   attach(b, f) { for (const e of this.cells(b, f)) { if (!e.L.length) break; this.on.add(e); e.L.forEach((q) => { q.slot = -1; }); } this.at.set(1e9, 0, 0); }

@@ -1,4 +1,5 @@
 // photo.js - photo mode: the world stands still, the camera leaves the body, and what it sees can be kept as a picture.
+import { looked, Raised } from './inspect.js';
 import { fitOf } from './ride.js';
 import * as THREE from 'three';
 import { clamp, GROUP, igroups } from './map.js';
@@ -53,17 +54,17 @@ const TIMES = [['still', 'Frozen', 0], ['slow', 'Slow', 0.12], ['run', 'Running'
 /* ------------------------------------------------- the person in the picture ------------------------------------------------- */
 /** [upper arm x, z, fore arm x] for left and right, or `at`: where a hand goes (beside the middle, up from the shoulder, forward) and which way the elbow points; then what else moves. */
 const POSES = {
-  stand: { t: 'Standing', L: [0.05, 0.07, -0.14], R: [0.05, -0.07, -0.14] }, gun: { t: 'Weapon' }, wave: { t: 'Waving', L: [0.04, 0.08, -0.16], R: [-0.2, -2.45, -0.42], head: [0, 0.12] }, point: { t: 'Pointing', L: [0.06, 0.1, -0.2], R: [-1.5, -0.04, -0.04], head: [0.03, 0] },
+  stand: { t: 'Standing', L: [0.05, 0.07, -0.14], R: [0.05, -0.07, -0.14] }, gun: { t: 'Weapon' }, look: { t: 'Inspecting' }, wave: { t: 'Waving', L: [0.04, 0.08, -0.16], R: [-0.2, -2.45, -0.42], head: [0, 0.12] }, point: { t: 'Pointing', L: [0.06, 0.1, -0.2], R: [-1.5, -0.04, -0.04], head: [0.03, 0] },
   folded: { t: 'Arms folded', at: { L: [-0.15, -0.30, 0.235, 0.7, -1, 0.1], R: [0.15, -0.22, 0.30, -0.7, -1, 0.1] }, head: [-0.05, 0] }, hips: { t: 'Hands on hips', at: { L: [0.235, -0.50, 0.03, 1, 0.1, -0.35], R: [-0.235, -0.50, 0.03, -1, 0.1, -0.35] } }, up: { t: 'Hands up', L: [-0.3, 2.42, -0.35], R: [-0.3, -2.42, -0.35] }, cheer: { t: 'Cheering', L: [-0.15, 2.72, -0.1], R: [-0.15, -2.72, -0.1], head: [-0.22, 0] }, salute: { t: 'Saluting', L: [0.02, 0.05, -0.06], at: { R: [-0.235, 0.36, 0.17, -1, -0.25, 0.15] } },
   sit: { t: 'Sitting', L: [-0.5, 0.06, -0.7], R: [-0.5, -0.06, -0.7], legs: [-1.48, 1.42] }, none: { t: 'Not in the picture' },
 };
 class Figure {
   constructor(g) { this.g = g; this.pose = 'stand'; this.gun = null; this.limpArm = {}; this.game = g; }
   get parts() { return this.B.parts; }
-  open() { const B = this.B = this.g.playerBody, d = this.g.weapons.def; for (const n of ['head', 'upperArmL', 'upperArmR']) B.parts[n].traverse((o) => { if (o.isMesh) o.layers.set(0); }); this.id = d && !d.tool && !d.art && !d.melee && d.build ? this.g.weapons.cur : null; if (this.pose === 'gun' && !this.id) this.pose = 'stand'; if (this.id && this.pose === 'stand') this.pose = 'gun'; this.legs = null; }
-  close() { const B = this.B; if (!B) return; if (this.gun) { this.gun.holder.removeFromParent(); this.gun = null; } for (const n of ['head', 'upperArmL', 'upperArmR']) B.parts[n].traverse((o) => { if (o.isMesh) o.layers.set(SHADOW_ONLY_LAYER); }); this.unsit(); for (const n of ['torso', 'head']) B.parts[n].rotation.set(0, 0, 0); B.gait.reset(); this.B = null; }
+  open() { this.seen = looked(this.g.weapons); if (this.seen) { this.g.weapons.isp.keep = true; this.last = this.pose === 'look' ? 'stand' : this.pose; } else if (this.pose === 'look') this.pose = this.last || 'stand'; const B = this.B = this.g.playerBody, d = this.g.weapons.def; for (const n of ['head', 'upperArmL', 'upperArmR']) B.parts[n].traverse((o) => { if (o.isMesh) o.layers.set(0); }); this.id = d && !d.tool && !d.art && !d.melee && d.build ? this.g.weapons.cur : null; if (this.pose === 'gun' && !this.id) this.pose = 'stand'; if (this.id && this.pose === 'stand') this.pose = 'gun'; if (this.seen) this.pose = 'look'; this.legs = null; }
+  close() { const B = this.B; if (!B) return; if (this.up) { this.up.free(); this.up = null; } if (this.gun) { this.gun.holder.removeFromParent(); this.gun = null; } for (const n of ['head', 'upperArmL', 'upperArmR']) B.parts[n].traverse((o) => { if (o.isMesh) o.layers.set(SHADOW_ONLY_LAYER); }); this.unsit(); for (const n of ['torso', 'head']) B.parts[n].rotation.set(0, 0, 0); B.gait.reset(); this.B = null; }
   unsit() { if (!this.legs) return; for (const [n, y, r] of this.legs) { this.parts[n].position.y = y; this.parts[n].rotation.copy(r); } this.legs = null; }
-  get list() { return Object.keys(POSES).filter((k) => k !== 'gun' || this.id); }
+  get list() { return Object.keys(POSES).filter((k) => (k !== 'gun' || this.id) && (k !== 'look' || this.seen)); }
   arm() {
     const c = this.g.weapons.def; if (this.gun || !c) return; this.customGun = this.id; this.armedType = gunType(c); try { NPC.prototype.equipGun.call(this); this.gun.holder.visible = true; } catch (err) { console.warn(err); this.gun = null; }
   }
@@ -76,9 +77,9 @@ class Figure {
     if (eye) { const at = _a.set(eye.x + F.side, Math.max(0.2, seat.seat ?? eye.y - 0.72), eye.z); at.y -= LEG.hip - 0.09 + F.sink; v.world(at.clone(), at); _q.copy(v.body.rotation()).multiply(_p.setFromAxisAngle(UP, seat.yaw || 0)); B.root.position.copy(at); B.root.quaternion.copy(_q); }
     else { B.root.position.copy(pl.position); if (S.legs) B.root.position.y -= LEG.hip - 0.10; B.root.quaternion.setFromAxisAngle(UP, yaw + Math.PI); }
     if (legs) { for (const s of ['L', 'R']) { const T = P['thigh' + s]; T.position.y = LEG.hip; T.rotation.set(legs[0], 0, s === 'L' ? 0.08 : -0.08); P['shin' + s].rotation.set(legs[1], 0, 0); P['foot' + s].rotation.set(0.04, 0, 0); } } else if (this.sat) for (const [n, y, r] of this.legs) { P[n].position.y = y; P[n].rotation.copy(r); } this.sat = !!legs;
-    P.torso.rotation.set(eye ? -0.06 - F.lean : 0, 0, 0); const gun = this.pose === 'gun' && !eye; if (gun) this.arm(); if (this.gun) this.gun.holder.visible = gun;
-    const A = eye ? { L: [seat.drive ? -1.05 + F.arm : -0.42, 0.05, seat.drive ? -0.42 : -0.95], R: [seat.drive ? -1.05 + F.arm : -0.42, -0.05, seat.drive ? -0.42 : -0.95] } : S; if (gun && this.gun) { this.aimPitch = clamp(pl.pitch, -0.7, 0.7); this.gunKick = 0; P.upperArmL.rotation.set(0, 0, 0); P.upperArmR.rotation.set(0, 0, 0); P.foreArmL.rotation.set(0, 0, 0); P.foreArmR.rotation.set(0, 0, 0); NPC.prototype.holdGun.call(this, 1, 0); } else for (const s of ['L', 'R']) { const t = A.at && A.at[s], a = (A[s] ? A : POSES.stand)[s]; P['upperArm' + s].rotation.set(a[0], 0, a[1]); P['foreArm' + s].rotation.set(a[2], 0, 0); if (t) { const sh = _a.copy(P['upperArm' + s].position).applyQuaternion(P.torso.quaternion).add(P.torso.position).clone(); this.solveArm(s, sh, V(t[0], sh.y + t[1], t[2]), V(t[3], t[4], t[5]), 1); } }
-    P.head.rotation.set(gun ? -this.aimPitch * 0.7 : S.head && !eye ? S.head[0] : eye ? F.lean * 0.8 : 0, S.head && !eye ? S.head[1] : 0, 0); B.root.updateMatrixWorld(true); P.head.getWorldPosition(_b); if (_b.distanceTo(cam.position) < 0.32) B.root.visible = false;
+    P.torso.rotation.set(eye ? -0.06 - F.lean : 0, 0, 0); const gun = this.pose === 'gun' && !eye; if (gun) this.arm(); if (this.gun) this.gun.holder.visible = gun; const look = this.pose === 'look' && this.seen && !eye; if (look && !this.up) { B.root.updateMatrixWorld(true); this.up = new Raised(this, this.seen); } if (this.up) this.up.show(!!look);
+    const A = eye ? { L: [seat.drive ? -1.05 + F.arm : -0.42, 0.05, seat.drive ? -0.42 : -0.95], R: [seat.drive ? -1.05 + F.arm : -0.42, -0.05, seat.drive ? -0.42 : -0.95] } : S; if (look) this.up.hold(); else if (gun && this.gun) { this.aimPitch = clamp(pl.pitch, -0.7, 0.7); this.gunKick = 0; P.upperArmL.rotation.set(0, 0, 0); P.upperArmR.rotation.set(0, 0, 0); P.foreArmL.rotation.set(0, 0, 0); P.foreArmR.rotation.set(0, 0, 0); NPC.prototype.holdGun.call(this, 1, 0); } else for (const s of ['L', 'R']) { const t = A.at && A.at[s], a = (A[s] ? A : POSES.stand)[s]; P['upperArm' + s].rotation.set(a[0], 0, a[1]); P['foreArm' + s].rotation.set(a[2], 0, 0); if (t) { const sh = _a.copy(P['upperArm' + s].position).applyQuaternion(P.torso.quaternion).add(P.torso.position).clone(); this.solveArm(s, sh, V(t[0], sh.y + t[1], t[2]), V(t[3], t[4], t[5]), 1); } }
+    P.head.rotation.set(look ? (this.seen.self ? 0.02 : 0.32) : gun ? -this.aimPitch * 0.7 : S.head && !eye ? S.head[0] : eye ? F.lean * 0.8 : 0, S.head && !eye ? S.head[1] : 0, 0); B.root.updateMatrixWorld(true); P.head.getWorldPosition(_b); if (_b.distanceTo(cam.position) < 0.32) B.root.visible = false;
   }
 }
 
@@ -153,8 +154,13 @@ export class PhotoMode {
     _q.setFromEuler(c.rotation); const E = new THREE.Euler().setFromQuaternion(c.quaternion, 'YXZ'); this.yaw = E.y; this.pitch = clamp(E.x, -1.55, 1.55); this.pos.copy(c.position); this.was = { fov: c.fov, zoom: c.zoom, exp: g.renderer.toneMappingExposure, far: c.far, near: c.near }; this.S.mm = clamp(12 / Math.tan(c.fov * D / 2), 10, 400); c.zoom = 1; this.fig.open(); this.face = g.player.yaw;
     // on foot the camera steps back out of the head, as far as there is room
     if (!g.vehicles.driving && !g.player.dead && !(g.glide && g.glide.ride)) { const out = _a.set(0, 0.10, 1).applyQuaternion(c.quaternion).normalize(); this.pos.addScaledVector(out, Math.max(0, this.free(this.pos, out, 2.9) - 0.25)); }
+    if (this.fig.seen && !g.vehicles.driving) this.face2face();
     this.home = { pos: this.pos.clone(), yaw: this.yaw, pitch: this.pitch, mm: this.S.mm }; this.sound(true); this.apply(); this.touch(); this.show(this.tab); this.thumb(); if (!this.dl && window.claude && window.claude.use) window.claude.use('downloads').then((d) => { this.dl = d; }).catch(() => {});
     if (!g.isMobile) this.o.lock();
+  }
+  /** Somebody who holds a gun up to look at it is best seen from the front, a little to the side. */
+  face2face() {
+    const g = this.g, c = g.camera, L = this.fig.seen; this.fig.frame(c, this.face); const U = this.fig.up; if (!U) return; const m = U.middle(), y = g.player.yaw; for (const a of [0.62, -0.62, 1.1, -1.1, 0.2]) { const o = V(-Math.sin(y + a), 0.10, -Math.cos(y + a)).normalize(), far = this.free(m, o, 1.75); if (far < 1.05) continue; this.pos.copy(m).addScaledVector(o, Math.min(1.45, far - 0.15)); const d = m.clone().sub(this.pos); this.yaw = Math.atan2(-d.x, -d.z); this.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)); break; } void L;
   }
   leave() {
     const g = this.g, c = g.camera; document.body.classList.remove('photo'); this.fig.close(); this.sound(false); g.renderer.toneMappingExposure = this.was.exp; g.menu.applyPost(); c.fov = this.was.fov; c.zoom = this.was.zoom; c.near = this.was.near; c.far = this.was.far; c.rotation.set(g.player.pitch, g.player.yaw, 0); c.updateProjectionMatrix(); g.renderer.shadowMap.autoUpdate = true; this.room.free(); this.keys.clear(); if (this.book) this.shut();

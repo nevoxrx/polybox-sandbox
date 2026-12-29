@@ -43,6 +43,7 @@ import { Air, Pilot } from './airphys.js';
 import { Plumes, plumeSet } from './fx.js';
 import { Flora } from './flora.js';
 import { Legs } from './legs.js';
+import { Blackout, woundOf } from './inspect.js';
 import { Tracks } from './tracks.js';
 import { Snow } from './snow.js';
 import { AirSound } from './airsnd.js';
@@ -93,6 +94,8 @@ const DEATH = { red: 2.0, fade: 1.6, respawn: 5.5, dist: 2.6 };   // seconds at 
 
 class AudioEngine {
   constructor() { this.ready = false; this.ctx = null; this.underwater = false; this.slow = 1; this.volume = 1; }
+  /** Silence, once the last sound is over; and back again. */
+  hush(v) { if (!this.master || !this.ctx) return; const t = this.ctx.currentTime, q = this.master.gain; q.cancelScheduledValues(t); if (v) { q.setValueAtTime(q.value, t + 0.18); q.linearRampToValueAtTime(0, t + 0.7); } else { q.setValueAtTime(0, t); q.linearRampToValueAtTime(0.75 * (this.volume ?? 1), t + 0.6); } }
   setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = 0.75 * v; }
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -546,7 +549,13 @@ async function boot() {
     wound(put, k) { const c = this.corpse; if (this.dead) { if (c && game.characters.npcs.includes(c)) put(c); return; } this.marks.push([game.simTime, put, k]); if (this.marks.length > 12) this.marks.shift(); },
     /** A small cut from a splinter: it hurts, but it neither pushes nor kills. */
     sting(amount) { if (this.dead || game.vehicles.driving || (!settings.playerDamage && !game.net.on) || mode !== 'play' || this.health <= 12) return false; this.health = Math.max(12, this.health - amount); this.hurtAt = clock; hurtFlash = Math.min(1, hurtFlash + 0.22); this.recoilPitch += rand(0.004, 0.012); if (clock - lastPain > 1.4) { lastPain = clock; playVoice(game, { x: this.position.x, y: this.position.y + 1.5, z: this.position.z }, this.voice, 'grunt', 0.4); } return true; },
-    marks: [],
+    marks: [], lame: 0,
+    /** The gun went off while it pointed at its owner. */
+    ownWound(hit, d) {
+      if (this.dead) return; if (!settings.playerDamage && !game.net.on) { game.ui.toast('Player damage is switched off in the options'); return; } if (hit.part === 'head') { this.health = 0; this.hurtAt = clock; blackout.start(); game.hush(true); this.die(hit.from, false, 'self'); return; }
+      const amount = Math.min(woundOf(hit.part, d), Math.max(12, this.health - 1)), leg = /thigh|shin|foot/.test(hit.part), back = this.position.clone().addScaledVector(hit.dir, -1); this.hurt(amount, back, 'gunshot'); if (this.dead) return; const D = hit.dir; game.characters.blood.hit(hit.point, D, D.clone().negate(), 0.8, { x: 0, y: 0, z: 0 }); if (game.gore) game.gore.own(hit.part.replace('foot', 'shin').replace('mouth', 'torso'), hit.point, D); if (leg) this.lame = clock + 9;
+      game.ui.toast(leg ? 'You shot yourself in the ' + (/foot/.test(hit.part) ? 'foot' : 'leg') + '. Walking hurts for a while.' : `You shot ${hit.name.replace('your', 'yourself in the')}.`, 2600);
+    },
     die(from, melee, how = melee ? 'melee' : 'gunshot') {
       if (this.fly && game.setFly) game.setFly(false);
       this.dead = true;
@@ -562,9 +571,9 @@ async function boot() {
       if (game.tools.held) game.tools.release(false);
       if (this.corpse && game.characters.npcs.includes(this.corpse)) game.characters.remove(this.corpse);
       this.corpse = game.characters.spawnPlayerBody(game.look, this.position, this.yaw + Math.PI, this.velocity);
-      const W = this.marks; this.marks = []; for (const [t, put, k] of W) if (!/[hs]/.test(k) || game.simTime - t < 1) put(this.corpse); if (!game.net.hitBy) game.gore.slain(this.corpse, from, how, this.blow);
+      const W = this.marks; this.marks = []; for (const [t, put, k] of W) if (!/[hs]/.test(k) || game.simTime - t < 1) put(this.corpse); if (!game.net.hitBy && how !== 'self') game.gore.slain(this.corpse, from, how, this.blow);
       const d = new THREE.Vector3(this.position.x - from.x, 0, this.position.z - from.z); if (d.lengthSq() < 1e-6) d.z = 1; d.normalize();
-      if (!melee) game.characters.blood.hit(new THREE.Vector3(this.position.x, this.position.y + 1.2, this.position.z).addScaledVector(d, 0.14), d, d.clone().negate(), 1, { x: 0, y: 0, z: 0 });
+      if (!melee && how !== 'self') game.characters.blood.hit(new THREE.Vector3(this.position.x, this.position.y + 1.2, this.position.z).addScaledVector(d, 0.14), d, d.clone().negate(), 1, { x: 0, y: 0, z: 0 });
       pCol.setCollisionGroups(igroups(GROUP.PLAYER, GROUP.STATIC));
       this.velocity.x = this.velocity.z = 0;
       deathCam.k = 0; deathCam.eye.copy(camera.position); deathCam.at.set(this.position.x, this.position.y + 1.1, this.position.z);
@@ -573,7 +582,8 @@ async function boot() {
       for (const a of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.6, -2.6]) { const w = deathRoom(-0.42, this.yaw + a); if (w > best + 0.3) { best = w; deathCam.turn = a; } if (w >= DEATH.dist - 0.4) break; }
     },
     respawn() {
-      this.dead = false; this.marks.length = 0;
+      this.dead = false; this.marks.length = 0; this.lame = 0;
+      if (blackout.on) { blackout.end(); game.hush(false); } if (game.gore) game.gore.own(null);
       this.health = 100;
       this.roll = 0; this.eyeOffset = 0;
       deathEl.style.opacity = 0;
@@ -595,6 +605,9 @@ async function boot() {
   const hurtFrom = new THREE.Vector3();
   const deathEl = $('death'), hurtEl = $('hurt'), hurtDirEl = $('hurt-dir');
   const healthEl = $('health'), hpNum = $('hp-num'), hpFill = $('hp-fill');
+  const blackout = game.blackout = new Blackout(game);
+  /** Nothing to hear while the screen is black. */
+  game.hush = (v) => game.audio.hush && game.audio.hush(v);
   const deathCam = { k: 0, d: 0, turn: 0, pitch: 0, eye: new THREE.Vector3(), at: new THREE.Vector3(), out: new THREE.Vector3(), ray: new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }) };
   /** How far the camera can stand back from the body, looking along this pitch and yaw. */
   function deathRoom(pitch, yaw) {
@@ -619,7 +632,7 @@ async function boot() {
   }
   const _dt = new THREE.Vector3();
   function updateHealth(dt) {
-    clock += dt;
+    clock += dt; blackout.frame(dt);
     if (!settings.playerDamage && !game.net.on && (player.health < 100 || player.dead)) { if (player.dead) player.respawn(); player.health = 100; }
     if (player.dead) {
       const t = clock - player.deadAt, k = clamp((t - DEATH.red) / DEATH.fade, 0, 1);
@@ -1283,7 +1296,7 @@ async function boot() {
     if (weapons.adsT > 0.5) maxSpeed = 2.8;
     if (player.crouch) maxSpeed = Math.min(maxSpeed, 2.1);
     if (game.friends.cuffed) maxSpeed = Math.min(maxSpeed, 1.4);
-    maxSpeed *= game.carry.slow;
+    maxSpeed *= game.carry.slow; if (player.lame > clock) maxSpeed *= 0.42;
     if (inWater) maxSpeed *= 1 - 0.45 * deepIn;
     const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
     wish.set(fx * cy - fz * sy, 0, -fx * sy - fz * cy).multiplyScalar(maxSpeed);

@@ -1,6 +1,7 @@
 // weapons.js - firearm definitions, first-person viewmodel with player-model hands,
 // sway / bob / recoil springs, ADS, hitscan ballistics, physical shell & magazine ejection,
 // muzzle flash / smoke / sparks / tracers and procedural Web Audio gun sounds.
+import { ownShot } from './inspect.js';
 import * as THREE from 'three';
 import {
   roundedBox, mergeGeometries, mtx, makeCanvas, canvasTexture, GROUP, igroups, MAP, poolAt, waterTop, rand, clamp, smooth,
@@ -847,11 +848,17 @@ export class WeaponSystem {
       const ray = this.raycastRay;
       ray.origin.x = origin.x; ray.origin.y = origin.y; ray.origin.z = origin.z;
       ray.dir.x = dir.x; ray.dir.y = dir.y; ray.dir.z = dir.z;
-      let hit = g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider);
-      if (g.map.folk && g.map.folk.pierce) hit = g.map.folk.pierce(origin, dir, hit, () => g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider)); // a pane of glass does not stop it
-      if (g.stock && g.stock.ray(origin, dir, hit ? hit.timeOfImpact ?? hit.toi : 400)) hit = g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider);
-      if (g.crowd && g.crowd.on && g.crowd.shot(origin, dir, hit ? hit.timeOfImpact ?? hit.toi : 400)) hit = g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider);
-      if (g.map.folk && g.map.folk.shot(origin, dir, hit ? hit.timeOfImpact ?? hit.toi : 400)) hit = g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider);
+      // Through whatever is light or soft (the back of a chair, a box, a screen) a bullet goes on, weaker, into what is behind it.
+      const skip = new Set(), E = muzzleEnergy(d), past = (c) => { const q = g.colliderInfo.get(c.handle); return !(q && q.prop && skip.has(q.prop)); }, cast = () => g.world.castRayAndGetNormal(ray, 400, true, undefined, this.rayGroups, g.player.collider, undefined, skip.size ? past : undefined), len = () => (hit ? hit.timeOfImpact ?? hit.toi : 400);
+      let hit = cast(), weak = 1;
+      for (let n = 0; ; n++) {
+        if (g.map.folk && g.map.folk.pierce) hit = g.map.folk.pierce(origin, dir, hit, cast); // a pane of glass does not stop it
+        if (g.stock && g.stock.ray(origin, dir, len())) hit = cast();
+        let who = g.crowd && g.crowd.on ? g.crowd.shot(origin, dir, len()) : null; if (who) { hit = cast(); hit = this.onto(who, hit, origin, dir); }
+        who = g.map.folk ? g.map.folk.shot(origin, dir, len()) : null; if (who) { hit = cast(); hit = this.onto(who, hit, origin, dir); }
+        const info = hit && n < 2 && g.colliderInfo.get(hit.collider.handle), k = info && info.prop ? this.passes(info.prop, E) : 0; if (!k) break;
+        const t = len(); hits.push({ dir, point: origin.clone().addScaledVector(dir, t), water: false, collider: hit.collider, normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z), toi: t, weak, thru: true }); weak *= k; skip.add(info.prop); hit = cast();
+      }
       let toi = hit ? (hit.timeOfImpact ?? hit.toi) : 400;
       { // people inside a train or an aircraft: a window does not stop the bullet, and whoever is only drawn there gets a body
         const F = g.map.folk, info = hit && g.colliderInfo.get(hit.collider.handle), from = (t, l) => { const at = origin.clone().addScaledVector(dir, t); ray.origin.x = at.x; ray.origin.y = at.y; ray.origin.z = at.z; const q = g.world.castRayAndGetNormal(ray, l, true, undefined, igroups(GROUP.PLAYER, GROUP.NPC | GROUP.RAGDOLL), g.player.collider); if (q) { hit = q; toi = t + (q.timeOfImpact ?? q.toi); } return !!q; };
@@ -867,7 +874,7 @@ export class WeaponSystem {
         }
       }
       const point = origin.clone().addScaledVector(dir, toi);
-      hits.push({ dir, point, water, collider: !water && hit ? hit.collider : null, normal: hit && !water ? new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z) : new THREE.Vector3(0, 1, 0), toi });
+      hits.push({ dir, point, water, collider: !water && hit ? hit.collider : null, normal: hit && !water ? new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z) : new THREE.Vector3(0, 1, 0), toi, weak });
     }
     // muzzle position in world for FX
     const muzzleVM = this.gm.A.muzzle.getWorldPosition(new THREE.Vector3());
@@ -877,7 +884,7 @@ export class WeaponSystem {
       if (g.flora && h.dir && h.point) g.flora.shot(muzzleW, h.point);
       if (g.sheets && g.sheets.list.length && h.dir) { const o = g.camera.getWorldPosition(new THREE.Vector3()), sh = g.sheets.pick(o, h.dir, h.point ? h.point.distanceTo(o) + 0.02 : 60); if (sh) sh.sheet.strike(sh.node, h.dir, d.pellets > 1 ? 0.012 : 0.017, 2.2); }
       this.processHit(h);
-      if (!tracerDone || d.pellets > 1) {
+      if (!h.thru && (!tracerDone || d.pellets > 1)) {
         if (Math.random() < (d.pellets > 1 ? 0.35 : 0.75)) this.tracer(muzzleW, h.point);
         tracerDone = true;
       }
@@ -899,7 +906,7 @@ export class WeaponSystem {
     this.flashLightVM.intensity = 3.5;
     g.muzzleLight.position.copy(muzzleW);
     g.muzzleLight.intensity = d.quiet ? 5 : d.pellets > 1 ? 70 : 40;
-    g.net.shot(this.cur, muzzleW, hits); this.muzzleSmoke(muzzleW, fwd, d.pellets > 1 ? 2 : 1);
+    g.net.shot(this.cur, muzzleW, hits.filter((h) => !h.thru)); this.muzzleSmoke(muzzleW, fwd, d.pellets > 1 ? 2 : 1);
     if (!d.quiet) this.muzzleSparks(muzzleW, fwd, d.pellets > 1 ? 14 : 6);
     gunshotSound(g, d.sound);
     // casings (revolvers keep their empties in the cylinder until reloaded)
@@ -955,6 +962,16 @@ export class WeaponSystem {
     this.shells.eject(d.shell, wp, vel, fwd.clone().addScaledVector(right, rand(-0.2, 0.2)).normalize());
   }
 
+  /** How much of its strength a bullet of E joules keeps behind this thing: 0 when it does not come out again. */
+  passes(p, E) {
+    const b = p.body, z = p.size; if (!z || !b || !b.isValid() || !b.isDynamic() || p.sheet || (p.meta && p.meta.explosive)) return 0; const m = b.mass(), thick = Math.min(z.x, z.z, z.y * 1.5), area = m / Math.max(1e-4, z.x * z.y * z.z) * Math.max(0.01, thick) * (p.surface === 'metal' ? 2.2 : 1), lim = 60 + 8 * Math.sqrt(E); return area > lim ? 0 : 1 - 0.65 * area / lim;
+  }
+  /** Somebody who has just been given a body where the bullet goes: it must meet that body, not the gap between two limbs. */
+  onto(n, hit, o, d) {
+    const g = this.game, info = hit && g.colliderInfo.get(hit.collider.handle); if (info && info.npc === n) return hit; const L = n.ragdoll ? Object.values(n.ragdoll.parts).map((q) => q.body.isValid() && q.body.numColliders() && q.body.collider(0)) : (n.hitboxes || []).filter((q) => !q.off).map((q) => q.col); let b = null, bd = 0.42, bt = 0;
+    for (const c of L) { if (!c) continue; const t = c.translation(), x = t.x - o.x, y = t.y - o.y, z = t.z - o.z, k = x * d.x + y * d.y + z * d.z, e = Math.hypot(x - d.x * k, y - d.y * k, z - d.z * k); if (k > 0.05 && e < bd) { bd = e; b = c; bt = k; } }
+    return b ? { collider: b, timeOfImpact: Math.max(0.05, bt - 0.09), normal: { x: -d.x, y: -d.y, z: -d.z } } : hit;
+  }
   processHit(h) {
     const g = this.game;
     const d = this.def;
@@ -968,13 +985,13 @@ export class WeaponSystem {
     if (info.type === 'npc' || info.type === 'ragdoll') {
       // pellets lose energy over distance; single projectiles keep full damage at these ranges
       const fall = d.pellets > 1 ? clamp(1.35 - (h.toi || 0) / 14, 0.3, 1) : clamp(1.15 - (h.toi || 0) / 220, 0.7, 1);
-      g.characters.onBulletHit(info, { point: h.point, dir: h.dir, normal: h.normal, impulse: d.impulse, power: d.power, damage: d.damage * fall, silentVoice: d.pellets > 1, pellets: d.pellets || 1, reach: h.toi || 0 });
+      g.characters.onBulletHit(info, { point: h.point, dir: h.dir, normal: h.normal, impulse: d.impulse * (h.weak ?? 1), power: d.power * (h.weak ?? 1), damage: d.damage * fall * (h.weak ?? 1), silentVoice: d.pellets > 1, pellets: d.pellets || 1, reach: h.toi || 0 });
       return;
     }
     if (info.type === 'prop') {
       const b = info.prop.body;
       b.applyImpulseAtPoint({ x: h.dir.x * d.impulse * 1.6, y: h.dir.y * d.impulse * 1.6, z: h.dir.z * d.impulse * 1.6 }, { x: h.point.x, y: h.point.y, z: h.point.z }, true);
-      const D = g.destruction, done = D && D.on && !info.prop.meta?.explosive && D.hit(info.prop, { point: h.point, dir: h.dir, joules: muzzleEnergy(d) * (d.pellets > 1 ? clamp(1.25 - (h.toi || 0) / 30, 0.35, 1) : 1), pellet: d.pellets > 1 });
+      const D = g.destruction, done = D && D.on && !info.prop.meta?.explosive && D.hit(info.prop, { point: h.point, dir: h.dir, joules: muzzleEnergy(d) * (h.weak ?? 1) * (d.pellets > 1 ? clamp(1.25 - (h.toi || 0) / 30, 0.35, 1) : 1), pellet: d.pellets > 1 });
       if (!done || Math.random() < 0.5) this.impactFX(h.point, h.normal, h.dir, info.prop.surface || 'wood');
       if (g.tools) g.tools.damageProp(info.prop, d.damage, h.point);
       if (g.friends) g.friends.playerHit(info.prop);
@@ -1429,11 +1446,15 @@ export class WeaponSystem {
   inFlash(o) { for (let q = o; q; q = q.parent) if (q === this.flash) return true; return false; }
   /** The inspect button: a tap turns the gun over and checks it, holding it keeps it up and lets the look turn it by hand. */
   inspect(input, stop, dt) {
+    if (this.isp && this.isp.free && input.firePressed && ownShot(this)) { input.firePressed = false; input.fire = false; }
+    if (this.isp && this.isp.keep) { if (input.inspect || input.firePressed || input.speed > 1.2 || input.mouseDX || input.mouseDY || stop) this.isp.keep = false; else { this.ispK = 1; return; } } /* put down again once the player does something: photo mode was open */
     const d = this.def; this.ispK = clamp((this.ispK || 0) + (this.isp ? dt * 4.2 : -dt * 5), 0, 1);
     if (input.inspect && !this.isp && this.state === 'idle' && this.pumpQueued < 0 && !stop && !input.menu && !this.game.carry.busy) { this.isp = { t: 0, free: false, y: 0.75, x: 0.1, vy: 0, vx: 0, s: {} }; this.held = 0; if (d.action) slideSound(this.game, 900, 1900, 0.16, 0.10); }
     const I = this.isp; if (!I) return; I.t += dt; if (input.inspect) I.hold = true; if (input.inspectHeld) this.held += dt; else { if (I.free) this.isp = null; I.hold = false; } if (this.held > 0.38 && input.inspectHeld && !I.free) I.free = true;
     if (stop || (this.game.legs && this.game.legs.busy) || input.firePressed || input.adsPressed || input.reload || input.menu || this.state !== 'idle' || this.game.player.dead || (I.t > this.inspectTime() && !I.free)) this.isp = null; if (!this.isp) { this.gm.parts.mag && (this.gm.parts.mag.visible = true); }
   }
+  /** The report alone, for a shot that is not aimed at the world. */
+  report() { gunshotSound(this.game, this.def.sound); }
   inspectTime() { const d = this.def; return d.tool || d.melee ? 3.3 : 4.6; }
   /** Left side, right side, then the part that matters: magazine, cylinder, bolt or action. */
   poseInspect(P, gm, ease, dt) {

@@ -47,6 +47,8 @@ export class IpCam extends Device {
   /** Turn by a little at once: the picture was dragged. */
   nudge(dp, dt) { const s = this.s; s.pat = s.vp = s.vt = 0; s.p = clamp(s.p + dp, -LIMIT.pan, LIMIT.pan); s.t = clamp(s.t + dt, LIMIT.down, LIMIT.up); this.busy = 0.15; this.tell(true); }
   patrol(n) { const s = this.s; s.pat = s.pat === n ? 0 : n; s.vp = s.vt = 0; s.dir = 1; this.tell(); }
+  /** Its drive() turns the head; there is no tray for discs in it. */
+  get trays() { return []; }
   home() { const s = this.s; s.pat = 3; s.vp = s.vt = 0; this.tell(); }
   set(k, v) { this.s[k] = v; this.tell(); }
   tell(soft = false) { if (this.g.cams) this.g.cams.tell(this, soft); }

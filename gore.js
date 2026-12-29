@@ -298,6 +298,11 @@ export class Gore {
   }
 
   update(dt) { uT.value = this.g.simTime; this.stains.update(dt); this.pieces.update(dt); }
+  /** A wound on the player's own body, as seen when looking down. part null: clean again. */
+  own(part, at, dir) {
+    const B = this.g.playerBody; if (!B) return; const n = this.me ||= { gore: null, parts: null }; if (!part || n.parts !== B.parts) { if (n.gore && n.parts) this.wash(n); n.gore = null; n.parts = B.parts; if (!part) return; } if (!this.on || !B.parts[part]) return;
+    const P = B.parts[part], inv = _m.copy(P.matrixWorld).invert(), p = at.clone().applyMatrix4(inv), d = dir.clone().transformDirection(inv), q = this.snap(part, p, d), nr = this.face(part, q, d); this.mark(n, part, q, nr, 0.045, 14, { dur: 0.05, kind: 2 }); this.mark(n, part, q, nr, 0.2, 1, { dur: 7 }); this.run(n, part, q, nr);
+  }
   /** Somebody is removed: what was made for them goes too. */
   drop(n) { if (!n.gore) return; for (const X of Object.values(n.gore.parts)) { if (X.skin) X.skin.geometry.dispose(); if (X.flesh) X.flesh.geometry.dispose(); } if (n.parts) for (const P of Object.values(n.parts)) for (const m of P.children) if (m.isMesh && (m.userData.cut || m.userData.own)) m.geometry.dispose(); n.gore = null; }
   clear() { this.stains.clear(); this.pieces.clear(); }

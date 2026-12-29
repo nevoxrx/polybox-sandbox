@@ -21,7 +21,7 @@ export class Legs {
   show(k) { const b = this.bar; if (!b) return; b.classList.toggle('show', k > 0.02); if (k > 0.02) { b.firstElementChild.style.width = (k * 100).toFixed(1) + '%'; b.classList.toggle('full', k >= 1); } }
   frame(dt) {
     if (!this.st) return; const g = this.g, S = SPEC[this.kind]; if (!this.can()) { this.stop(); return; } this.t += dt;
-    if (this.st === 'wind') { const k = this.charge(); this.show(k); if (this.let && this.t > 0.08) { this.k = k; this.p = 0.02 + 0.98 * Math.pow(k, 1.15); this.best = this.look(); this.st = 'hit'; this.t = 0; this.dur = lerp(0.17, 0.085, k); this.hold = false; if (k > 0.25 && g.audio.ready) g.audio.noiseHit(null, 'bandpass', 380, 0.8, 0.34 * k, 0.16, { delay: 0, reverb: 0.02, sweep: 1.7 }); } }
+    if (this.st === 'wind') { const k = this.charge(); this.show(k); if (this.let && this.t > 0.08) { this.k = k; this.p = 0.02 + 0.98 * Math.pow(k, 1.15); if (g.map.folk && g.map.folk.swing) { const c = g.camera, q = c.getWorldPosition(V()), e = c.getWorldDirection(V()); g.map.folk.swing(q, e, 1.7); if (e.y > -0.5) g.map.folk.swing(V(q.x, g.player.position.y + 0.6, q.z), V(e.x, 0, e.z).normalize(), 1.3); } this.best = this.look(); this.st = 'hit'; this.t = 0; this.dur = lerp(0.17, 0.085, k); this.hold = false; if (k > 0.25 && g.audio.ready) g.audio.noiseHit(null, 'bandpass', 380, 0.8, 0.34 * k, 0.16, { delay: 0, reverb: 0.02, sweep: 1.7 }); } }
     else if (this.st === 'hit') { if (!this.hold && this.t >= this.dur) { this.hold = true; this.land(); } if (this.t > this.dur + 0.09) { this.st = 'back'; this.t = 0; } }
     else if (this.st === 'back') { this.show(0); if (this.t > 0.34) this.stop(); }
   }

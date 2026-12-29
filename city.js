@@ -150,7 +150,7 @@ export class City extends Scene {
   /** A window that is only a picture was hit. */
   window(info, p, dir) { const b = this.houses[info.run]; if (!b || !this.windowAt(b, p)) return false; this.struck(info, p, dir); return true; }
   /** Something heavy is swung at a car that is only drawn. */
-  swing(o, d, r) { if (this.traffic) this.traffic.shot(o, d, r); }
+  swing(o, d, r) { if (this.traffic) this.traffic.shot(o, d, r); if (this.folk) this.folk.shot(o, d, r); }
   rider() { return 0; }
   glass() { return 0; }
   shot(o, d, max) { const a = this.traffic && this.traffic.shot(o, d, max); return (this.folk && this.folk.shot(o, d, max)) || a || null; }

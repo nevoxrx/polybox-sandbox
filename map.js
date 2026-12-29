@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { assetDef, makeAssetGroup, colliderDescs, physClass, propCatalog } from './assets.js';
 import { dropFlocks } from './lod.js';
+import { shudder } from './softbody.js';
 
 /* ------------------------------------------------------------------------------------------ */
 /* Shared constants & helpers                                                                  */
@@ -1534,7 +1535,7 @@ export function buildMap(game) {
       if (p.still) continue;
       const t = p.body.translation(), q = p.body.rotation();
       p.group.position.set(t.x, t.y, t.z);
-      p.group.quaternion.set(q.x, q.y, q.z, q.w);
+      p.group.quaternion.set(q.x, q.y, q.z, q.w); if (p.jolt) shudder(p);
     }
   }
   function clearSpawnedProps() {

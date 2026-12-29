@@ -234,12 +234,11 @@ export class Rage extends Scene {
     if (this.g.design && this.g.design.on) return; const D = this.panel.k > 0, inn = (x0, x1, z0, z1) => c.x > x0 && c.x < x1 && c.z > z0 && c.z < z1; let see = [1, 1, 1, 1, 1]; if (c.y < 5 && inn(-13, 13, -33, 10.1)) { if (c.z > -4) see = Math.abs(c.x) < 7 && c.z > 2 ? [1, 0, 1, 0, 0] : [1, 1, 1, 1, 0]; else if (inn(-1.8, 1.8, -18, -4)) see = [1, 1, 1, 1, D ? 1 : 0]; else if (c.z < -18) see = [0, D ? 1 : 0, 0, D ? 1 : 0, 1]; else see = c.x < 0 ? (c.z > -10.7 ? [1, 0, 1, 1, 0] : [0, 1, 1, 1, 0]) : c.z > -10.7 ? [1, 1, 1, 0, 0] : [1, 1, 0, 1, 0]; } else see = c.z > 10 && c.z < 24 && Math.abs(c.x) < 2.2 ? [1, 0, 1, 0, 0] : [0, 0, 0, 0, 0]; // from the yard: only what shows through the open door
     this.seen = see; for (const p of this.g.map.props) { if (p.car || p.held) { if (p.rrOff) { p.rrOff = false; p.group.visible = true; } continue; } const g = p.group.position; let on = true; for (let i = 0; i < 5; i++) if (!see[i] && this.inside(g, this.rooms[i].box)) { on = false; break; } if (p.rrOff !== !on) { p.rrOff = !on; p.group.visible = on; } }
   }
-  /** Is this thing still what it was? A rack of china counts by its china. */
-  /** Broken: a good part of it is gone, its electronics are dead, or it has taken a real beating (a fridge never falls apart, but eight blows with a sledgehammer are enough). */
+  /** Broken: a good part of it is gone, it is beaten out of shape, its electronics are dead, or it has taken a real beating. A rack of china counts by its china. */
   wrecked(p) {
     const D = p.dmg; if (!D) return false; if (p.china0 === undefined) p.china0 = Object.values((assetDef(p.kind) || { meta: {} }).meta.pieces || {}).filter((q) => q.ware).length;
     let m = 0, w = 0; for (const c of D.members) { m += c.m; if (c.ware) w++; } if (p.china0 > 2 && w <= p.china0 / 2) return true; // a shelf full of plates counts when half of them are gone
-    return p.took > Math.min(2300, 700 + 26 * (p.mass || p.body.mass() || 1)) || m < (D.full || m) * 0.72 || !!(p.dev && p.dev.dead);
+    return p.took > Math.min(2300, 700 + 26 * (p.mass || p.body.mass() || 1)) || (D.cave || 0) > 1.9 || m < (D.full || m) * 0.72 || !!(p.dev && p.dev.dead);
   }
   tallyUp() {
     const left = [0, 0, 0, 0, 0]; for (const p of this.g.map.props) { if (p.frag) continue; if (p.rr === undefined) { if (!p.nid || p.nid[0] !== 'r') continue; const q = p.nid.slice(1).split('.'); p.rr = +q[0]; p.rg = +q[1]; } const r = this.rooms[p.rr]; if (r && r.gen === p.rg && !this.wrecked(p)) left[p.rr]++; }

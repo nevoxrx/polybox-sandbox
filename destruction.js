@@ -9,6 +9,7 @@ import * as M from './meshops.js';
 import { rand, clamp, GROUP, igroups } from './map.js';
 import { assetDef, assetMaterial, assetSpec, addMaterials, dsMaterial, isSeeThrough, detailUV, weld } from './assets.js';
 import { stamp, deal, Cables } from './marks.js';
+import { cave, worn, jolt } from './softbody.js';
 import { Litter, whole, knocked, rattle, struck, scatter, parting } from './shards.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -275,6 +276,7 @@ export class DestructionSystem {
     this.bits = new Bits(game);
     this.dirty = new Set(); this.cables = new Cables(game);
     this.queue = [];
+    jolt.game = game;
     this.maxFrags = game.isMobile ? 90 : 190; this.litter = new Litter(this); this.crowd = 1;
     this.sndT = 0;
     this.sheets = null;      // cloth sheets (sheets.js), set by main
@@ -293,6 +295,8 @@ export class DestructionSystem {
   own(c) { if (c.own) return c; for (const [k, s] of c.parts) c.parts.set(k, { n: s.n, P: s.P.slice(), N: s.N.slice(), C: s.C.slice(), U: s.U.slice() }); c.own = true; return c; }
 
   finish(c) { finishBounds(c); }
+  /** How many more triangles a thing may be cut into: beaten for ever, it would grow heavier to draw with every blow. */
+  room(D) { let n = 0; for (const c of D.members) for (const s of c.parts.values()) n += s.n; n /= 3; D.first ||= n; return Math.max(0, D.first + (this.game.isMobile ? 7000 : 20000) - n) * 0.5; }
   /** Break members away from the rest as they stand, after `move` has put their mesh where it really is. */
   tearOff(prop, ms, move, h) {
     const D = this.structure(prop); for (const m of ms) { this.own(m); for (const s of [...m.parts.values(), ...(m.marks || []).map((q) => q.soup)]) for (let i = 0; i < s.n; i++) { move(_v.fromArray(s.P, i * 3), false); _v.toArray(s.P, i * 3); move(_v.fromArray(s.N, i * 3), true); _v.toArray(s.N, i * 3); } m.hull = null; m.boxes = null; m.pr = null; finishBounds(m); }
@@ -339,7 +343,7 @@ export class DestructionSystem {
     const D = this.structure(prop); if (!D) return null; prop.took = (prop.took || 0) + (h.mass ? h.mass * h.speed * h.speed / 2 : h.joules ? h.joules * 0.4 : h.energy || 0); // J put into it so far
     const inv = _q.copy(prop.group.quaternion).invert();
     const p = V().copy(h.point).sub(prop.group.position).applyQuaternion(inv).add(D.off), d = V().copy(h.dir).applyQuaternion(inv).normalize();
-    if (prop.dev && prop.dev.trays.length) { const E = h.mass ? this.blowEnergy(prop, h) * W0(h) : h.joules ? 2.1 * Math.pow(h.joules, 0.53) : h.energy * W0(h); for (const t of prop.dev.trays) if (t.struck(p, V().copy(h.dir), E, V().copy(h.point), h.tool || 'blunt')) return null; }
+    if (prop.dev && prop.dev.trays.length) { const E = h.mass ? this.blowEnergy(prop, h) * W0(h) : h.joules ? 2.1 * Math.pow(h.joules, 0.53) : h.energy * W0(h); for (const t of prop.dev.trays) if (t.struck && t.struck(p, V().copy(h.dir), E, V().copy(h.point), h.tool || 'blunt')) return null; }
     let c = null, at = null, n = null, best = null;
     const o = p.clone().addScaledVector(d, -0.25), one = h.member && D.members.includes(h.member) ? h.member : null; if (one && p.distanceTo(one.mid) > one.diag) p.copy(one.mid).addScaledVector(d, -one.diag * 0.4);
     if (h.joules) { h.energy = 2.1 * Math.pow(h.joules, 0.53); h.tool = 'bullet'; } // hurt grows slower than muzzle energy: a fast round spends less of it here
@@ -359,11 +363,13 @@ export class DestructionSystem {
     if (h.energy > 8 && this.game.tools.weldCount) this.game.tools.shock(prop, Math.sqrt(2 * h.energy * Math.min(60, prop.body.mass())) * 0.9);
     const soft = W0(h), W = { prop, D, h, d, E: h.energy * soft, push: h.energy, soft: soft < 1, at, n, tool: h.tool || 'blunt', world: at.clone().sub(D.off).applyQuaternion(prop.group.quaternion).add(prop.group.position), wdir: V().copy(h.dir).normalize(), wn: n.clone().applyQuaternion(prop.group.quaternion) };
     D.last = W;
+    if (h.gentle) { if (!whole(c)) this.nudged(c, W); if (D.changed) this.mark(prop); return c; }
     if (prop.dev && prop.dev.onHit(c.piece || null, W, c) === true) { this.mark(prop); return c; }
     if (W.tool !== 'bullet' && W.tool !== 'blast') { this.print(c, W); this.cables.jerk(prop, W.E); }
     const gave = h.foot ? this.crease(c, { ...W, E: W.push }) : 0; if (gave) W.E *= 1 - 0.62 * Math.min(1, gave); // what went into folding it is not there to smash it
     if (W.tool === 'bullet') this.pierce(c, W, o); else this.strike(c, W);
     this.follow(c, W, 0);
+    if (!whole(c)) { const x = cave(this, c, W); if (x) worn(this, c, W, x, frame(c)); }
     this.shake(W, c); this.settle(W, c);
     if (D.changed) this.mark(prop);
     return c;
@@ -381,6 +387,11 @@ export class DestructionSystem {
       const at = o.clone().addScaledVector(W.d, b.t), W2 = { ...W, at, n: b.n, E, deep: true, world: at.clone().sub(D.off).applyQuaternion(prop.group.quaternion).add(prop.group.position), wn: b.n.clone().applyQuaternion(prop.group.quaternion) };
       E *= 1 - loss(m); if (!(prop.dev && prop.dev.onHit(m.piece || null, W2, m) === true)) this.strike(m, W2);
     }
+  }
+  /** A knock too light to break anything still leaves its mark: thin metal is pushed in, a corner of wood is bruised, and the whole thing shudders. */
+  nudged(c, W) {
+    const E = W.E; cave(this, c, W, true); if (c.cls === 'metal') { const k = clamp(Math.pow(8 / (c.m / Math.max(0.02, c.area)), 0.85), 0.03, 1.4), r = clamp(0.06 + E * 3e-4, 0.05, 0.26), depth = Math.min(r * 0.45, 0.0042 * Math.sqrt(E) * k); if (depth > 0.002 && c.dents.length < 40) { this.own(c); this.dentAt(c, W, r, depth, 0.4); c.dents.push({ p: W.at.clone(), e: 0 }); } this.sound('metal', W.world, Math.min(0.7, 0.2 + E / 500), 0.4); }
+    else if (c.cls === 'wood' && E > 20 && (c.rips || 0) < 10) { c.rips = (c.rips || 0) + 1; this.own(c); this.dentAt(c, W, 0.045, Math.min(0.01, 0.002 + E * 3e-5), 0.8); }
   }
   mark(prop) { this.dirty.add(prop); }
   /**
@@ -475,7 +486,7 @@ export class DestructionSystem {
 
   /** kg of metal behind each square metre of surface: thin sheet gives, castings barely mark. */
   metal(c, W) {
-    const { E, tool, D } = W, heavy = c.m / Math.max(0.02, c.area), k = clamp(Math.pow(8 / heavy, 0.85), 0.03, 1.4);
+    const { tool, D } = W, E = W.E * (W.soft && !W.h.foot ? 1.7 : 1), heavy = c.m / Math.max(0.02, c.area), k = clamp(Math.pow(8 / heavy, 0.85), 0.03, 1.4);
     const col = this.colorOf(c.key); this.sound('metal', W.world, Math.min(1, 0.35 + E / 300), clamp(heavy / 30, 0.1, 1));
     // a steel edge glancing off something solid strikes sparks; thin sheet and wood or rubber do not
     if (tool === 'bullet' ? !this.gadget(W.prop) : tool !== 'blast' && heavy > 14 && E > 90 && !this.gadget(W.prop)) this.sparks(W.world, W.wn, tool === 'bullet' ? 5 : Math.min(8, E / 60));
@@ -514,7 +525,7 @@ export class DestructionSystem {
   dentAt(c, W, r, depth, crumple, relit = true) {
     // the layers of a laptop's lid lie on each other: a dent goes through all of them alike, or the case would come out through the screen
     const L = W.prop && W.prop.dev && W.prop.dev.lid, sheet = !!(L && !L.gone && L.set.has((c.piece || '').replace(/\*+$/, ''))); if (sheet && !W.along) { depth = Math.min(depth, 0.016); crumple = Math.min(crumple, 0.12); const W2 = { ...W, along: true }; for (const m of W.D.members) if (m !== c && L.set.has((m.piece || '').replace(/\*+$/, ''))) { this.own(m); this.dentAt(m, W2, r, depth, crumple, relit); } }
-    const seed = c.id * 7 + c.dents.length, lim = this.game.isMobile ? 1500 : 3200; let any = false;
+    const seed = c.id * 7 + c.dents.length, lim = Math.min(this.game.isMobile ? 1500 : 3200, this.room(W.D)); let any = false;
     for (const [k, s] of c.parts) {
       if (k.startsWith('stuffing')) continue;
       const o = M.refine(s, r * 0.3, M.nearPoint(W.at, r * 1.05), s.n / 3 + lim); if (M.dent(o, W.at, W.d, r, depth, crumple, sheet ? 7 : seed, sheet)) { M.relight(o, W.at, r); any = true; } c.parts.set(k, o);
@@ -878,7 +889,7 @@ export class DestructionSystem {
     if (prop.debris || prop.sect) { if (this.game.simTime < (this.airT || 0)) return; this.airT = this.game.simTime + (this.game.isMobile ? 0.2 : 0.1); }
     if (prop.debris) { if (this.game.simTime < prop.debris || (prop.spd || 0) < 1.6) return; prop.debris = this.game.simTime + 0.9; } // scraps of a wreck clatter down in their dozens: a few dents say enough
     const m = prop.fixedMass && prop.still ? 900 : prop.body.mass(), made = !prop.sect && !prop.wreck && this.gadget(prop), dv = J / Math.max(0.02, m) / (made ? 1.25 : 1), om = other && !other.still && !other.veh ? other.body.mass() : 1e9, C = CLS[this.softest(prop)] || CLS.wood;
-    if (dv < C.dv && J / Math.max(0.02, Math.min(m, om)) / (made ? 1.25 : 1) < C.dv) return;
+    if (dv < C.dv && J / Math.max(0.02, Math.min(m, om)) / (made ? 1.25 : 1) < C.dv) { const now = this.game.simTime; if (m > 1.5 && !prop.sect && !prop.debris && !prop.wreck && !prop.china && now > (prop.bumpT || 0) && now > (this.bumpT || 0) && !(prop.frag && this.jammed(prop))) { prop.bumpT = now + 0.4; this.bumpT = now + (this.game.isMobile ? 0.12 : 0.05); this.queue.push({ prop, h: { point, dir, energy: Math.min(900, J * J / (2 * Math.max(0.05, Math.min(m, om * 1.5))) * 0.6 * GAIN * (made ? 0.5 : 0.7)), tool: 'impact', gentle: true } }); } return; }
     const E = Math.min(2600, J * J / (2 * Math.max(0.05, Math.min(m, om * 1.5)))) * (other ? 0.6 : 0.8);
     if (E < 3) return; if (prop.frag && this.jammed(prop)) return;
     this.queue.push({ prop, h: { point, dir, energy: E * GAIN * (made ? 0.42 : 0.7), tool: 'impact' } });
